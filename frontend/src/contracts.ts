@@ -36,6 +36,7 @@ export type WorldObject = {
   first: number;
   last: number;
   state: "active" | "stale";
+  hidden?: boolean; // stale, and a working camera watched its spot without finding it
 };
 
 export type WorldObjectsData = {

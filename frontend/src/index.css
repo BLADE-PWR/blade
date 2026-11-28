@@ -974,6 +974,24 @@ button.danger {
   pointer-events: none;
 }
 
+.unseen-badge span {
+  position: absolute;
+  transform: translate(-50%, calc(-100% - 14px)); /* above the symbols */
+  white-space: nowrap;
+  padding: 1px 5px;
+  border: 1px solid #3a4450;
+  border-radius: 3px;
+  background: #1c232c;
+  color: #a3aeba;
+  font: 11px ui-monospace, monospace;
+}
+
+.unseen-badge.hidden span {
+  border-color: #6b5432;
+  background: #2a2113;
+  color: #ffd29a;
+}
+
 .group-label .sym-label {
   position: absolute;
   transform: translate(-50%, -50%);

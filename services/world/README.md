@@ -4,6 +4,11 @@ Builds the map picture: it fuses the per-stream points into objects with stable 
 per object, and merges the same object seen by several drones of one world. An object is published
 after `CONFIRM_N` observations, becomes `stale` when unseen and expires after `EXPIRE_S`.
 
+A stale object is `hidden` once a working camera has watched its spot for `LOOK_S` (3 s) without finding it: one
+whose footprint (from its last `geo`, at most 1 s old) contains the spot and whose detector runs a model, not
+`none` (an auto stream at a scale no model covers; georef passes the model on in `geo.model`). It stays hidden
+until it is seen again; a stale object that is not hidden is only out of view: no working camera looked.
+
 A world is on one map for its whole life: ingest gives a drone on another map that map's world (ingest README),
 since maps' coordinates all start at 0, 0 and could not be fused.
 

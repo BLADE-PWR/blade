@@ -283,3 +283,34 @@ def test_replay_carries_on_after_the_live_stream_stops():
     w.observe("s1", [tank(1, 900, 900)], t)
     assert w.sweep(clock.tick(1016.5))[1] == [] and w.objects["w-0001"].state == "active"
 
+
+
+SQUARE = [[0.0, 0.0], [500.0, 0.0], [500.0, 500.0], [0.0, 500.0]]  # a camera footprint around (100, 200)
+
+
+def test_soldier_gone_while_a_camera_watches_is_hidden_until_seen_again():
+    w = World("w")
+    for k in range(10):
+        w.look("s1", SQUARE, "m", k / 10)
+        w.observe("s1", [pt(1, 100, 200)], k / 10)
+    (o,) = w.objects.values()
+    for t in (4.0, 6.0, 8.0):  # stale at 4 s; the camera keeps watching the empty spot
+        w.look("s1", SQUARE, "m", t)
+        changed, _ = w.sweep(t)
+    assert o.state == "stale" and o.hidden and o.model().hidden and changed == [o]
+    w.look("s1", SQUARE, "m", 9.0)
+    w.observe("s1", [pt(2, 100, 200)], 9.0)  # seen again
+    assert o.state == "active" and not o.hidden
+
+
+def test_out_of_view_or_no_model_running_is_not_hidden():
+    w = World("w")
+    for k in range(10):
+        w.observe("s1", [pt(1, 100, 200)], k / 10)
+    (o,) = w.objects.values()
+    for t in (4.0, 6.0, 8.0):  # an auto stream at a scale no model covers: the camera looks, nothing can find it
+        w.look("s1", SQUARE, "none", t)
+        w.sweep(t)
+    w.look("s1", [[1000.0, 1000.0], [1500.0, 1000.0], [1500.0, 1500.0]], "m", 9.0)  # a camera looking elsewhere
+    w.sweep(12.0)
+    assert o.state == "stale" and not o.hidden

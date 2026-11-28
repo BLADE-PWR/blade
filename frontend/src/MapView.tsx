@@ -32,6 +32,9 @@ const HEAT_COLOR = "255, 110, 0";
 const GROUP_COLOR = "#ffd166";
 const CLICK_PX = 5; // a press and release this close are a click
 const STILL_MS = 1; // m/s, like the world model: slower is standing still
+const UNSEEN_LINK_M = 30; // unseen objects this close, directly or through others, share one badge
+const UNSEEN_MIN = 2; // a single unseen object has only its faded symbol
+const FORGET_S = 600; // the world's EXPIRE_S: an unseen object is removed then, so its confidence reaches 0 there
 const SIDC: Record<string, string> = {
   soldier: "SHGPUCI--------",
   tank: "SHGPUCA--------",
@@ -261,6 +264,42 @@ function drawClusters(group: L.LayerGroup, clusters: Cluster[], weights: Weights
     }
     L.marker(ll(c.centre), { interactive: false, icon: L.divIcon({ className: "group-label", iconSize: [0, 0],
       html: `<span class="sym-label">${c.objects.length}</span>` }) }).addTo(group);
+  }
+}
+
+/** Objects close together, directly or through others. */
+function nearGroups(objects: WorldObject[]): WorldObject[][] {
+  const left = [...objects];
+  const out: WorldObject[][] = [];
+  while (left.length) {
+    const g = [left.pop()!];
+    for (let i = 0; i < g.length; i++) { // single linkage: each one taken in looks for its own neighbours
+      for (let j = left.length - 1; j >= 0; j--) {
+        if (Math.hypot(left[j].xy[0] - g[i].xy[0], left[j].xy[1] - g[i].xy[1]) <= UNSEEN_LINK_M) {
+          g.push(...left.splice(j, 1));
+        }
+      }
+    }
+    out.push(g);
+  }
+  return out;
+}
+
+/** "~6 hidden, 70%" (looked for, not found: e.g. a squad that went into a building) or "~6 out of view, 70%"
+ * (no working camera looked): the count of unseen objects close together and how sure it still is, falling from
+ * 100% when they were last seen to 0% when the world forgets them; the badge fades with it. */
+function drawUnseen(group: L.LayerGroup, objects: WorldObject[], now: number): void {
+  const unseen = objects.filter((o) => o.state === "stale");
+  const groups = [...nearGroups(unseen.filter((o) => o.hidden)).map((g) => ["hidden", g] as const),
+    ...nearGroups(unseen.filter((o) => !o.hidden)).map((g) => ["out of view", g] as const)];
+  for (const [label, g] of groups) {
+    if (g.length < UNSEEN_MIN) continue;
+    const conf = g.reduce((sum, o) => sum + Math.max(0, 1 - (now - o.last) / FORGET_S), 0) / g.length;
+    const xy: Vec2 = [g.reduce((s, o) => s + o.xy[0], 0) / g.length, g.reduce((s, o) => s + o.xy[1], 0) / g.length];
+    const className = label === "hidden" ? "unseen-badge hidden" : "unseen-badge";
+    L.marker(ll(xy), { interactive: false, icon: L.divIcon({ className, iconSize: [0, 0],
+      html: `<span style="opacity: ${0.4 + 0.6 * conf}">~${g.length} ${label}, ${Math.round(conf * 100)}%</span>` }) })
+      .addTo(group);
   }
 }
 
@@ -514,6 +553,7 @@ export function MapView(props: Props) {
     if (layers.groups) drawClusters(vectors, clusters, weights, pickedGroup);
     if (layers.drones) drawDrones(vectors, sit, focus, mapId);
     drawObjects(vectors, objects, selected, layers, now);
+    drawUnseen(vectors, objects, now);
     if (layers.truth) drawTruth(vectors, world);
     drawEvents(vectors, world, filter, now);
     if (alert) drawAlert(vectors, world, alert);

@@ -11,6 +11,11 @@ Two views, in English, switched in the top bar. The layout follows the accepted 
 - Command: every drone in the world, also ones that join later. Either the map on the main panel (drone list, alerts, state) or the
   video (previews of all drones, the chosen drone, a small map, state per service, settings: the world's map, map background and alert rules, then the chosen drone's detector model).
 
+An unseen object is "hidden" when the world says so (`hidden`, see the world README), otherwise "out of view".
+On the map, two or more unseen objects of one kind close together (within 30 m)
+get one badge, "~6 hidden, 70%" or "~6 out of view, 70%": how sure the count still is, falling from 100% when they
+were last seen to 0% at the world's `EXPIRE_S` (10 min), when it forgets them; the badge fades with it.
+
 Both views can put the map or the video on the main panel. A session with replays gets the replay bar
 (the recording: a dropdown that switches to another one; 10 s back, play / pause, next frame, 10 s forward, the slider,
 speed, loop). Keys: space plays / pauses, `.` steps one frame (pausing first), left / right jump 10 s.

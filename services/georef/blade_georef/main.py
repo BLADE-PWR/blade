@@ -41,7 +41,8 @@ async def on_detections(msg) -> None:
         geo = {"camera": data["tel"]["camera"]["pos_asl"], "footprint": [], "pts": []}
     else:
         geo = await asyncio.to_thread(project_frame, pkg.terrain, data["tel"], data["dets"])
-    out = forward(env, GeoData.model_validate({**geo, "map": name}).model_dump(exclude_none=True), "georef", t_in)
+    geo |= {"map": name, "model": data.get("model")}
+    out = forward(env, GeoData.model_validate(geo).model_dump(exclude_none=True), "georef", t_in)
     await publish(state["nc"], f"geo.{env.sid}", out)
     diag.got(env.sid)
     diag.sent(env.sid, latency_s=now() - env.ts.get("capture", now()))

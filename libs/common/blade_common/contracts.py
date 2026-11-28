@@ -135,6 +135,8 @@ class GeoData(BaseModel):
     gsd_m: float | None = Field(None, description="ground metres per pixel at the image centre")
     pts: list[GeoPoint]
     map: str = Field(description="map the drone is on; pts are in its metres")
+    model: str | None = Field(None, description='the detector model that ran on the frame; "none": an auto stream '
+                                                "at a scale no model covers")
 
 
 class Prediction(BaseModel):
@@ -160,6 +162,7 @@ class WorldObject(BaseModel):
                                      "plus the recording time played since")
     last: float = Field(description="world clock, s")
     state: str = Field(description="active | stale (not seen for a few seconds; remembered until expired)")
+    hidden: bool = Field(False, description="stale, and a working camera watched its spot without finding it")
 
 
 class WorldObjectsData(BaseModel):

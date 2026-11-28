@@ -14,6 +14,7 @@ import {
   droneIn,
   droneName,
   type Filter,
+  seenAs,
   seeking,
   type ShownAlert,
   shownFrame,
@@ -265,7 +266,7 @@ function Details({ sit, object: o, onCentre, onVideo }: DetailsProps) {
           <strong>{nameOf(o.grp)}</strong>
           <span className="mono muted">{o.oid}</span>
           <span className={o.state === "active" ? "state ok" : "state stale"}>
-            {o.state === "active" ? "active" : "not seen now"}
+            {seenAs(o)}
           </span>
           <div className="push details-actions">
             <button onClick={onCentre}>Centre map</button>

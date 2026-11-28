@@ -25,7 +25,8 @@ def test_geojson_has_one_point_per_object_and_event_longitude_first():
     lat, lon = to_latlon("altis", 1000.0, 2000.0)
     assert soldier["geometry"] == {"type": "Point", "coordinates": [round(lon, 7), round(lat, 7)]}  # RFC 7946: lon, lat
     assert soldier["properties"] == {"name": "soldier o-1", "type": "object", "id": "o-1", "class": "soldier",
-                                    "pose": "standing", "state": "active", "altitude_m": 52.3, "sigma_m": 2.0,
+                                    "pose": "standing", "state": "active", "hidden": False, "altitude_m": 52.3,
+                                    "sigma_m": 2.0,
                                     "first_seen": "2026-11-26T20:16:13Z", "last_seen": "2026-11-26T20:16:30Z",
                                     "seen_by": "uav1"}
     assert tank["properties"]["speed_mps"] == 3.0 and tank["properties"]["heading_deg"] == 90.0  # moving east

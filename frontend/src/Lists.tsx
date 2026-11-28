@@ -3,7 +3,7 @@ import { colorOf, nameOf, SEVERITY_COLORS } from "./classes";
 import type { Alert, Vec2, WorldEvent, WorldObject } from "./contracts";
 import { ago, clock } from "./format";
 import { symbolUrl } from "./MapView";
-import type { ShownAlert } from "./situation";
+import { seenAs, type ShownAlert } from "./situation";
 
 const SEVERITY_NAMES: Record<Alert["severity"], string> = {
   warning: "Warning",
@@ -62,7 +62,7 @@ export function ObjectList({ objects, selected, onSelect, now }: ObjectProps) {
             <span className="row-text">
               <strong>{nameOf(o.grp)} <span className="mono muted">{o.oid}</span></strong>
               <span className="muted">
-                {o.state === "active" ? "active" : "not seen now"}, last seen {ago(o.last, now)}
+                {seenAs(o)}, last seen {ago(o.last, now)}
                 {o.sigma_m !== null && `, ± ${o.sigma_m.toFixed(1)} m`}
               </span>
             </span>

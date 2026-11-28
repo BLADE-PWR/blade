@@ -9,7 +9,7 @@ and the camera's ground footprint. The service is stateless.
 | | Subject |
 |---|---|
 | subscribes | `detections.<sid>` |
-| publishes | `geo.<sid>`: one map point per box, the footprint and ground sample distance |
+| publishes | `geo.<sid>`: one map point per box, the footprint and ground sample distance, the detector model that ran |
 
 ## REST
 

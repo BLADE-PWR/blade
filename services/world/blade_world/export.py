@@ -14,7 +14,8 @@ def points(map_name: str, objects: list[dict], events: list[dict]) -> list[dict]
     out = []
     for o in objects:
         props = {"type": "object", "id": o["oid"], "class": o["grp"], "pose": o.get("pose"), "state": o["state"],
-                 "altitude_m": _round(o.get("z")), "sigma_m": _round(o.get("sigma_m")),
+                 "hidden": o.get("hidden", False), "altitude_m": _round(o.get("z")),
+                 "sigma_m": _round(o.get("sigma_m")),
                  "first_seen": _iso(o["first"]), "last_seen": _iso(o["last"]), "seen_by": ", ".join(o["seen_by"])}
         if o.get("pred") and o.get("vel"):  # moving: the world predicts only those (world README)
             vx, vy = o["vel"]

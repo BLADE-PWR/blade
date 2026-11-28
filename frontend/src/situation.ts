@@ -119,6 +119,10 @@ function addEvents(w: WorldView, events: WorldEvent[]): void {
   while (w.events.size > EVENTS_KEPT) w.events.delete(w.events.keys().next().value!);
 }
 
+/** How an object is seen: "active", or unseen and "hidden" (a working camera looked, it was not there; the world
+ * decides) or "out of view". */
+export const seenAs = (o: WorldObject) => (o.state === "active" ? "active" : o.hidden ? "hidden" : "out of view");
+
 function addRoute(d: Drone, xy: Vec2): void {
   const last = d.route.at(-1);
   if (last && Math.hypot(xy[0] - last[0], xy[1] - last[1]) < ROUTE_STEP_M) return;

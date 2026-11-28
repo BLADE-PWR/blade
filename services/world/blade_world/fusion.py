@@ -8,6 +8,8 @@ A new track (sid, tid) is matched, nearest pair first, to:
   4. otherwise a new object.
 An object this stream still watches is never a candidate. Vehicle objects closer than DUP_M merge.
 An object is tentative until CONFIRM_N observations (not published; dropped if unseen for GAP_S).
+A stale object becomes hidden once a working camera (one the detector runs a model on) has watched its spot for
+LOOK_S without finding it, and stays hidden until seen again; otherwise it is only out of view.
 The reported sigma is floored at FLOOR x the measurement sigma: one camera's errors are correlated.
 A moving object gets straight-line predictions after HORIZONS_S: the filter's covariance without ACCEL (tuned
 for 30 fps, it would give kilometres at 60 s) plus MANEUVER x the distance travelled."""
@@ -43,6 +45,19 @@ CONFIRM_N = 5  # observations before an object is published
 HORIZONS_S = (30.0, 60.0)
 MANEUVER = 0.1  # 1-sigma spread of a prediction, share of the distance travelled
 PRED_VMAX = {"soldier": 7.0, "vehicle": 30.0}  # m/s: faster is the filter catching up with a jump (seek, ID switch)
+LOOK_S = 3.0  # s a working camera watches a stale object's spot before it counts as hidden
+VIEW_FRESH_S = 1.0  # s a camera's last footprint counts as where it looks now
+NO_MODEL = "none"  # the detector's model on an auto stream at a scale no model covers
+
+
+def inside(poly: list, xy) -> bool:
+    """Point in polygon (ray casting)."""
+    x, y = xy
+    hit = False
+    for (x1, y1), (x2, y2) in zip(poly, poly[-1:] + poly[:-1]):
+        if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1) + x1:
+            hit = not hit
+    return hit
 
 
 def assoc(grp: str) -> str:
@@ -68,6 +83,8 @@ class Obj:
         self.grps: deque[str] = deque(maxlen=30)  # recent detector groups; the most common wins
         self.history: deque = deque(maxlen=600)
         self.state = "active"
+        self.hidden = False
+        self.looked: float | None = None  # since when a working camera watches its spot while it is stale
         self.confirmed = False
 
     def predicted(self, t: float, accel: float | None = None) -> tuple[np.ndarray, np.ndarray]:
@@ -138,7 +155,7 @@ class Obj:
         self.t, self.r_last, self.z = t, r, z
         self.last = t
         self.n += 1
-        self.state = "active"
+        self.state, self.hidden, self.looked = "active", False, None
         self.history.append((round(t, 3), round(float(self.x[0]), 2), round(float(self.x[1]), 2)))
 
     def saw_as(self, grp: str) -> None:
@@ -153,7 +170,7 @@ class Obj:
             self.seen_by[s] = max(ts, self.seen_by.get(s, ts))
         if other.last > self.last:
             self.x, self.P, self.t, self.r_last, self.z = other.x, other.P, other.t, other.r_last, other.z
-            self.last, self.state = other.last, other.state
+            self.last, self.state, self.hidden = other.last, other.state, other.hidden
         self.n += other.n
         self.confirmed = self.confirmed or other.confirmed
         self.first = min(self.first, other.first)
@@ -174,7 +191,8 @@ class Obj:
                            vel=(round(float(self.x[2]), 2), round(float(self.x[3]), 2)),
                            vel_sigma=round(self.vel_sigma, 2), pred=self.forecast(),
                            sigma_m=round(self.sigma, 2), n_obs=self.n, seen_by=sorted(self.seen_by),
-                           tracks=sorted(self.tracks), first=self.first, last=self.last, state=self.state)
+                           tracks=sorted(self.tracks), first=self.first, last=self.last, state=self.state,
+                           hidden=self.hidden)
 
 
 class World:
@@ -190,6 +208,7 @@ class World:
         self.counts: deque = deque()  # (t, Counter of active objects)
         self.merged: list[str] = []  # absorbed oids, not yet published
         self.close: Counter = Counter()  # (oid, oid) -> frames both seen within DUP_M
+        self.views: dict[str, tuple[float, list]] = {}  # sid -> (t, footprint) of a camera the detector runs a model on
         self._ids = itertools.count(1)
         self._eids = itertools.count(1)
         self.stats = Counter()
@@ -214,6 +233,23 @@ class World:
         """This stream still has a live track on the object, so a new tid is another object."""
         window = WATCH_S.get(o.key, 0.0)
         return any(s == sid and ((s, tid) in present or t - ts < window) for (s, tid), ts in o.tracks.items())
+
+    def look(self, sid: str, footprint: list, model: str | None, t: float) -> None:
+        """Where a stream's camera looks now, if the detector runs a model on it (points above the horizon left out)."""
+        poly = [p for p in footprint if p]
+        if model and model != NO_MODEL and len(poly) >= 3:
+            self.views[sid] = (t, poly)
+        else:
+            self.views.pop(sid, None)
+
+    def _hides(self, o: Obj, t: float) -> bool:
+        """Times how long a working camera watches the stale object's spot; True when it has just become hidden."""
+        if not any(t - vt <= VIEW_FRESH_S and inside(poly, o.x[:2]) for vt, poly in self.views.values()):
+            o.looked = None
+            return False
+        o.looked = t if o.looked is None else o.looked
+        o.hidden = t - o.looked >= LOOK_S
+        return o.hidden
 
     def observe(self, sid: str, pts: list[dict], t: float) -> tuple[list[Obj], list[dict]]:
         events = []
@@ -332,6 +368,7 @@ class World:
         self.by_track = {k: v for k, v in self.by_track.items() if k[0] != sid and v in self.objects}
         self.close = Counter({k: v for k, v in self.close.items() if k[0] in self.objects and k[1] in self.objects})
         self.events = {eid: e for eid, e in self.events.items() if e["sid"] != sid}
+        self.views.pop(sid, None)
         return dropped
 
     def _event(self, sid: str, p: dict, t: float) -> dict | None:
@@ -346,7 +383,8 @@ class World:
         return {k: v for k, v in e.items() if k != "seen"}
 
     def sweep(self, t: float) -> tuple[list[Obj], list[str]]:
-        stale, expired, gone = [], [], False
+        """-> (objects that went stale or hidden, expired oids)"""
+        changed, expired, gone = [], [], False
         for oid, o in list(self.objects.items()):
             if not o.confirmed:
                 if t - o.last > GAP_S:  # a false positive: drop it, nobody saw it
@@ -356,17 +394,20 @@ class World:
             elif t - o.last > self.expire_s:
                 expired.append(oid)
                 del self.objects[oid]
-            elif t - o.last > self.stale_s and o.state == "active":
-                o.state = "stale"
-                if o.speed < STILL_V:
-                    o.x[2:] = 0.0
-                stale.append(o)
+            else:
+                if t - o.last > self.stale_s and o.state == "active":
+                    o.state = "stale"
+                    if o.speed < STILL_V:
+                        o.x[2:] = 0.0
+                    changed.append(o)
+                if o.state == "stale" and not o.hidden and self._hides(o, t) and o not in changed:
+                    changed.append(o)
         if expired or gone:
             self.by_track = {k: v for k, v in self.by_track.items() if v in self.objects}
             self.close = Counter({k: v for k, v in self.close.items() if k[0] in self.objects and k[1] in self.objects})
         for eid in [e for e, ev in self.events.items() if t - ev["seen"] > ev["ttl_s"]]:
             del self.events[eid]
-        return stale, expired
+        return changed, expired
 
     def smoothed_counts(self, t: float, window_s: float = 0.5) -> dict[str, float]:
         """Active objects per group, median over the last window."""

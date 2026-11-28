@@ -76,6 +76,7 @@ async def on_geo(msg) -> None:
     if rewind:  # the replay went back (a seek, a loop): every drone of it did, also ones that send nothing there
         forgotten = w.forget_all()
         clocks[wid].rejoin_all(env.sid)
+    w.look(env.sid, env.data.get("footprint", []), env.data.get("model"), t)
     changed, events = w.observe(env.sid, env.data.get("pts", []), t)
     forgotten += w.take_merged()
     diag.got(env.sid)
@@ -93,9 +94,9 @@ async def on_geo(msg) -> None:
 async def sweep_once(wall: float) -> None:
     for wid, w in list(worlds.items()):
         t = clocks[wid].tick(wall)
-        stale, expired = w.sweep(t)
-        if stale or expired or swept.get(wid) != t:
-            data = WorldObjectsData(objects=[o.model() for o in stale], expired=expired,
+        changed, expired = w.sweep(t)
+        if changed or expired or swept.get(wid) != t:
+            data = WorldObjectsData(objects=[o.model() for o in changed], expired=expired,
                                     counts=w.smoothed_counts(t), t=t, map=maps[wid])
             env = Envelope(wid=wid, ts={"world": [wall, time.time()]}, data=data.model_dump(exclude_none=True))
             await publish(state["nc"], f"world.{wid}.objects", env)
