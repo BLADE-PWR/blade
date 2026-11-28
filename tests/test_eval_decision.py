@@ -42,6 +42,19 @@ def test_truth_in_view_and_cep():
     assert ev.summary()["soldier"]["n"] == 1 and ev.report()["world"]["soldier"]["n"] == 2
 
 
+def test_30s_prediction_is_checked_against_the_unit_when_due():
+    ev = WorldEval("w")
+    o = {"oid": "o1", "grp": "tank", "xy": [0, 0], "last": 100.0, "pred": [{"dt_s": 30.0, "xy": [300, 0]}]}
+    ev.forecast(o, 7)
+    ev.forecast({**o, "last": 100.5}, 7)  # under a second later: not kept
+    assert ev.check(129.0, {7: (290, 0)}) == []  # not due yet
+    (s,) = ev.check(130.2, {7: (290, 0)})
+    assert s[3] == 10.0 and s[4] == 290.0  # prediction 10 m off, "stays where last seen" 290 m
+    assert ev.summary("pred")["tank"]["cep50_m"] == 10.0 and ev.summary("still")["tank"]["cep50_m"] == 290.0
+    ev.forecast({**o, "last": 102.0}, 7)
+    assert ev.check(140.0, {7: (290, 0)}) == [] and not ev.pending  # checked too late: dropped
+
+
 def test_vehicle_group_raises_and_clears():
     e = Engine("w")
     e.ws.objects = {o["oid"]: o for o in [obj("v1", "tank", 0, 0), obj("v2", "tank", 150, 0),

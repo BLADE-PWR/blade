@@ -10,6 +10,9 @@ Two views, in English, switched in the top bar. The layout follows the accepted 
   object and timeline tabs (events, alerts raised and cleared), a summary tab (largest group, main movement, changes in the last 5 minutes), class filters and the time of each pipeline stage.
 - Command: every drone in the world, also ones that join later. Either the map on the main panel (drone list, alerts, state) or the
   video (previews of all drones, the chosen drone, a small map, state per service, settings: the world's map, map background and alert rules, then the chosen drone's detector model).
+  Under the state, in a simulation (the evaluator has sim truth): accuracy against truth over the last 30 s,
+  for testing: position error, detected units in view, and the 30 s prediction error next to the error of taking
+  the object as standing still where last seen.
 
 An unseen object is "hidden" when the world says so (`hidden`, see the world README), otherwise "out of view".
 On the map, two or more unseen objects of one kind close together (within 30 m)

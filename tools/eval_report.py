@@ -36,7 +36,8 @@ def main() -> int:
     for r in rows:
         print("| " + " | ".join(r) + " |")
     print(f"\n{len(files)} file(s). geo = every georef point against truth in the same frame; "
-          "world = world objects after fusion.")
+          "world = world objects after fusion; pred = 30 s predictions against the unit 30 s later; "
+          "still = the place last seen against the same (no prediction).")
     return 0
 
 

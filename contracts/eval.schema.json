@@ -47,6 +47,69 @@
       "title": "GroupEval",
       "type": "object"
     },
+    "PredictionEval": {
+      "properties": {
+        "cep50_m": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "30 s prediction against where the unit really was",
+          "title": "Cep50 M"
+        },
+        "cep90_m": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cep90 M"
+        },
+        "n": {
+          "title": "N",
+          "type": "integer"
+        },
+        "still_cep50_m": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "the place it was last seen against the same: no prediction",
+          "title": "Still Cep50 M"
+        },
+        "still_cep90_m": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Still Cep90 M"
+        }
+      },
+      "required": [
+        "n"
+      ],
+      "title": "PredictionEval",
+      "type": "object"
+    },
     "TruthMatch": {
       "properties": {
         "err_m": {
@@ -124,6 +187,14 @@
         "$ref": "#/$defs/GroupEval"
       },
       "title": "Groups",
+      "type": "object"
+    },
+    "prediction": {
+      "additionalProperties": {
+        "$ref": "#/$defs/PredictionEval"
+      },
+      "description": "per group, over window_s",
+      "title": "Prediction",
       "type": "object"
     },
     "truth": {

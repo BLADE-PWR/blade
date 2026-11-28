@@ -1,6 +1,7 @@
 """Localisation error against sim truth for objects inside the camera footprint: `geo` (every georef
 point) and `world` (every active world object). Greedy matching inside a per-group gate;
-CEP50 / CEP90 = median / 90th percentile."""
+CEP50 / CEP90 = median / 90th percentile. `pred`: a world object's 30 s prediction against where its unit really is
+30 s later, in view or not; `still`: the same against the place it was last seen, the guess without prediction."""
 from __future__ import annotations
 
 import math
@@ -14,6 +15,9 @@ GATE_M = {"soldier": 10.0, "tank": 20.0, "military_vehicle": 20.0}
 # sim truth class -> detector group; the game sends tanks as tracked_vehicle
 TRUTH_GROUP = {"soldier": "soldier", "tank": "tank", "tracked_vehicle": "tank", "wheeled_vehicle": "military_vehicle",
                "military_vehicle": "military_vehicle", "apc": "military_vehicle", "truck": "military_vehicle"}
+PRED_S = 30.0  # the prediction horizon checked
+PRED_EVERY_S = 1.0  # at most one prediction per object this often
+PRED_LATE_S = 1.0  # a prediction checked later than this after it is due is dropped: the unit has moved on
 
 
 def match(truth: list[tuple], est: list[tuple]) -> tuple[list[tuple], set, set]:
@@ -78,13 +82,40 @@ class WorldEval:
     def __init__(self, wid: str, window_s: float = 30.0):
         self.wid = wid
         self.window_s = window_s
-        self.samples: dict[str, dict[str, deque]] = {"geo": defaultdict(deque), "world": defaultdict(deque)}
-        self.totals: dict[str, dict[str, list]] = {"geo": defaultdict(list), "world": defaultdict(list)}
+        self.samples: dict[str, dict[str, deque]] = defaultdict(lambda: defaultdict(deque))  # level -> grp -> (t, err)
+        self.totals: dict[str, dict[str, list]] = defaultdict(lambda: defaultdict(list))
         self.detect = defaultdict(lambda: [0, 0])  # grp -> [matched, in view], cumulative
+        self.pending: list[tuple] = []  # (due, truth id, grp, oid, predicted xy, last seen xy)
+        self.predicted: dict[str, float] = {}  # oid -> `last` of its latest kept prediction
 
     def add(self, level: str, grp: str, err: float, t: float) -> None:
         self.samples[level][grp].append((t, err))
         self.totals[level][grp].append(err)
+
+    def forecast(self, o: dict, tid: int) -> None:
+        """Keep the 30 s prediction of a world object matched to truth `tid`, to check when it is due."""
+        p = next((p for p in o.get("pred") or [] if p["dt_s"] == PRED_S), None)
+        if p is None or o["last"] - self.predicted.get(o["oid"], -math.inf) < PRED_EVERY_S:
+            return
+        self.predicted[o["oid"]] = o["last"]
+        self.pending.append((o["last"] + PRED_S, tid, o["grp"], o["oid"], tuple(p["xy"]), tuple(o["xy"])))
+
+    def check(self, t: float, truth: dict[int, tuple]) -> list[tuple]:
+        """Scores the predictions due by t against truth {id: (x, y)} as `pred` and `still`.
+        -> [(grp, truth id, oid, pred err, still err, true xy, predicted xy)]"""
+        out, keep = [], []
+        for s in self.pending:
+            due, tid, grp, oid, pxy, lxy = s
+            if due > t:
+                keep.append(s)
+            elif t - due <= PRED_LATE_S and tid in truth:
+                txy = truth[tid]
+                perr, serr = math.dist(pxy, txy), math.dist(lxy, txy)
+                self.add("pred", grp, perr, t)
+                self.add("still", grp, serr, t)
+                out.append((grp, tid, oid, perr, serr, txy, pxy))
+        self.pending = keep
+        return out
 
     def trim(self, t: float) -> None:
         for level in self.samples.values():

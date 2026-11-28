@@ -58,6 +58,7 @@ export type WorldView = {
   objects: Map<string, WorldObject>; // oid -> object
   events: Map<string, WorldEvent>;
   truth: TruthMatch[];
+  eval: EvalData | null; // the evaluator's latest numbers against sim truth
   alerts: Map<string, Alert>; // aid -> active alert
   alertLog: Alert[]; // each alert when raised (active) and when cleared, oldest first: the timeline
   clusters: Cluster[];
@@ -85,7 +86,7 @@ export function emptySituation(): Situation {
 }
 
 const emptyWorld = (wid: string): WorldView => ({ wid, map: null, clock: null, objects: new Map(), events: new Map(),
-  truth: [], alerts: new Map(), alertLog: [], clusters: [], info: null });
+  truth: [], eval: null, alerts: new Map(), alertLog: [], clusters: [], info: null });
 
 function world(s: Situation, wid: string): WorldView {
   let w = s.worlds.get(wid);
@@ -202,9 +203,12 @@ export function apply(s: Situation, m: Message): void {
     case "clusters":
       world(s, m.wid ?? "").clusters = (m.data as ClustersData).clusters;
       break;
-    case "eval":
-      world(s, m.wid ?? "").truth = (m.data as EvalData).truth;
+    case "eval": {
+      const w = world(s, m.wid ?? "");
+      w.eval = m.data as EvalData;
+      w.truth = w.eval.truth;
       break;
+    }
     case "diag": {
       const diag = m.data as DiagData;
       const now = Date.now() / 1000;

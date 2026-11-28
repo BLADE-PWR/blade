@@ -241,9 +241,18 @@ class GroupEval(BaseModel):
     in_view: int = 0
 
 
+class PredictionEval(BaseModel):
+    n: int
+    cep50_m: float | None = Field(None, description="30 s prediction against where the unit really was")
+    cep90_m: float | None = None
+    still_cep50_m: float | None = Field(None, description="the place it was last seen against the same: no prediction")
+    still_cep90_m: float | None = None
+
+
 class EvalData(BaseModel):
     window_s: float
     groups: dict[str, GroupEval]
+    prediction: dict[str, PredictionEval] = Field(default_factory=dict, description="per group, over window_s")
     truth: list[TruthMatch] = Field(description="true positions of every known object: the ones in view with their "
                                     "world match, the others with in_view false")
     false_objects: list[str] = Field(default_factory=list, description="active world objects with no truth nearby")

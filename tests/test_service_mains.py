@@ -107,6 +107,7 @@ async def test_evaluator_scores_objects_in_view_and_lists_the_rest(monkeypatch, 
         await svc.on_truth(env({"id": oid, "cls": cls}, subject="registry.d-1"))
     await svc.on_truth(env({"frame": 10, "objs": [[1, [5, 5, 0]], [2, [12, 12, 0]], [3, [500, 500, 0]]]},
                            subject="truth.d-1"))
+    await svc.on_world(raw("world.w-1.objects", wid="w-1", data={"objects": [], "t": 100.0}))  # geo is timed by it
     # georef: the footprint, and one point 1 m from soldier 1
     await svc.on_geo(env({"footprint": FOOTPRINT, "pts": [{"grp": "soldier", "xyz": [6, 5, 0]}]},
                          subject="geo.d-1", frame=10))

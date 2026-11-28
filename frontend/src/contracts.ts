@@ -82,7 +82,14 @@ export type ClustersData = { clusters: Cluster[]; t?: number };
 // in_view false: no drone sees it (drawn faint, not scored)
 export type TruthMatch = { truth_id: number; grp: string; xy: Vec2; oid?: string; err_m?: number; in_view?: boolean };
 
-export type EvalData = { truth: TruthMatch[] };
+export type GroupEval = { n: number; cep50_m?: number; cep90_m?: number; detected: number; in_view: number };
+
+// a 30 s prediction against where the unit really was; still_: the place it was last seen against the same
+export type PredictionEval = { n: number; cep50_m?: number; cep90_m?: number; still_cep50_m?: number;
+  still_cep90_m?: number };
+
+export type EvalData = { window_s: number; groups: Record<string, GroupEval>;
+  prediction?: Record<string, PredictionEval>; truth: TruthMatch[]; false_objects?: string[] };
 
 export type StreamDiag = { fps_in: number; fps_out: number; dropped: number; latency_ms?: number | null };
 

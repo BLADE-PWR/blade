@@ -6,13 +6,22 @@ fusion). Only objects inside a drone's camera footprint are scored; `eval.<wid>`
 others (`in_view: false`) for the frontend's True positions layer. Every matched sample is also written to
 `state/eval/eval_<wid>_<start>.csv`.
 
+The 30 s prediction of a world object matched to a true unit (at most one per object per second) is kept and,
+30 s after the object's `last`, compared with where that unit really is, in view or not: level `pred`. The place
+it was last seen is compared with the same position as level `still`: the guess without any prediction, so
+`pred` against `still` shows what the prediction is worth. A check more than 1 s late is dropped, so replays faster
+than x2 give few of them.
+
+All times are the world clock (`t` of `world.<wid>.objects`): a paused replay scores nothing, and the CSV's `t` is
+world time.
+
 ## Bus
 
 | | Subject |
 |---|---|
 | subscribes | `truth.<sid>`, `registry.<sid>`, `geo.<sid>`, `world.<wid>.objects` |
 | subscribes | `worlds.<wid>`: an `ended` world is dropped and its CSV closed |
-| publishes | `eval.<wid>`: current numbers, twice a second |
+| publishes | `eval.<wid>`: current numbers (`groups`, `prediction` per group), twice a second while the world's clock runs |
 
 ## REST
 
@@ -20,7 +29,7 @@ others (`in_view: false`) for the frontend's True positions layer. Every matched
 |---|---|---|
 | GET | `/health` | Worlds being evaluated, CSV folder |
 | GET | `/worlds/{wid}/eval` | Numbers over the last `WINDOW_S` seconds |
-| GET | `/worlds/{wid}/eval/report` | Numbers over the whole run |
+| GET | `/worlds/{wid}/eval/report` | Numbers over the whole run (levels `geo`, `world`, `pred`, `still`) |
 | POST | `/worlds/{wid}/eval/reset` | Start the evaluation of a world again |
 
 Tables from the CSVs:

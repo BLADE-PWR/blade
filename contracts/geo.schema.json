@@ -160,6 +160,19 @@
       "title": "Map",
       "type": "string"
     },
+    "model": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "the detector model that ran on the frame; \"none\": an auto stream at a scale no model covers",
+      "title": "Model"
+    },
     "pts": {
       "items": {
         "$ref": "#/$defs/GeoPoint"

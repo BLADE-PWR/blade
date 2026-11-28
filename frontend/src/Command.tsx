@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 
 import type { MainPanel } from "./App";
+import { nameOf } from "./classes";
 import type { Vec2 } from "./contracts";
 import { getJSON, send } from "./gateway";
 import { AlertList } from "./Lists";
@@ -75,6 +76,7 @@ export function Command({ sit, sids, sid, main, onDrone, onOperator }: Props) {
         <aside className="side-col">
           <section className="panel map-panel" aria-label="Overview map">{map}</section>
           <StatePanel sit={sit} sid={sid} />
+          <AccuracyPanel sit={sit} sid={sid} />
           <Settings sit={sit} drone={drone} layer={layer} onLayer={setLayer} />
         </aside>
         <div className="main-col">
@@ -136,6 +138,7 @@ export function Command({ sit, sids, sid, main, onDrone, onOperator }: Props) {
           <AlertList alerts={alerts} picked={alert?.key ?? null} onPick={pickAlert} now={worldNow(sit)} />
         </section>
         <ServiceLine sit={sit} drone={drone} onSettings={() => setSettings(!settings)} />
+        <AccuracyPanel sit={sit} sid={sid} />
         {settings && <Settings sit={sit} drone={drone} layer={layer} onLayer={setLayer} />}
       </aside>
     </div>
@@ -214,6 +217,36 @@ function StatePanel({ sit, sid }: { sit: Situation; sid: string | null }) {
           );
         })}
       </div>
+    </section>
+  );
+}
+
+const metres = (v?: number) => (v == null ? "-" : `${v.toFixed(1)} m`);
+const perGroup = <T,>(groups: [string, T][], text: (g: T) => string, none: string) =>
+  groups.length ? groups.map(([grp, g]) => `${nameOf(grp)} ${text(g)}`).join(" · ") : none;
+
+/** The pipeline against the game's sim truth, from the evaluator. For testing: only a simulation has truth. */
+function AccuracyPanel({ sit, sid }: { sit: Situation; sid: string | null }) {
+  const e = shownWorld(sit, sid).eval;
+  if (!e || e.truth.length === 0) return null;
+  const groups = Object.entries(e.groups);
+  return (
+    <section className="panel" aria-label="Accuracy against truth">
+      <div className="panel-head">
+        <strong>Accuracy against truth</strong>
+        <span className="muted push">last {e.window_s} s</span>
+      </div>
+      <dl className="summary">
+        <dt>Position error (median)</dt>
+        <dd>{perGroup(groups.filter(([, g]) => g.n > 0), (g) => metres(g.cep50_m), "nothing matched")}</dd>
+        <dt>Detected, in view now</dt>
+        <dd>{perGroup(groups.filter(([, g]) => g.in_view > 0), (g) => `${g.detected} of ${g.in_view}`,
+          "nothing in view")}</dd>
+        <dt>30 s prediction error (median)</dt>
+        <dd>{perGroup(Object.entries(e.prediction ?? {}),
+          (p) => `${metres(p.cep50_m)}, ${metres(p.still_cep50_m)} if taken as standing still`,
+          "no moving object checked yet")}</dd>
+      </dl>
     </section>
   );
 }

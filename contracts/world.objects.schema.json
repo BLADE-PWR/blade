@@ -46,6 +46,12 @@
           "title": "Grp",
           "type": "string"
         },
+        "hidden": {
+          "default": false,
+          "description": "stale, and a working camera watched its spot without finding it",
+          "title": "Hidden",
+          "type": "boolean"
+        },
         "last": {
           "description": "world clock, s",
           "title": "Last",

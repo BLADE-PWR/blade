@@ -1,5 +1,7 @@
 """evaluator: truth + registry + geo.<sid> + world.<wid>.objects -> eval.<wid> (2/s): CEP per group,
-detection counts, false objects. Matched samples also go to EVAL_DIR/*.csv (tools/eval_report.py)."""
+detection counts, 30 s prediction error, false objects. Matched samples also go to EVAL_DIR/*.csv
+(tools/eval_report.py). Times are the world clock (from world.<wid>.objects): nothing is scored while a replay is
+paused."""
 from __future__ import annotations
 
 import asyncio
@@ -34,6 +36,8 @@ class Evaluator:
         self.evals: dict[str, WorldEval] = {}
         self.writers: dict[str, tuple] = {}
         self.ended: set[str] = set()  # worlds ingest ended: messages still on their way for them are dropped
+        self.clock: dict[str, float] = {}  # wid -> world clock, s
+        self.scored: dict[str, float] = {}  # wid -> world clock of its last evaluation
         self.nc = None
 
     def ev(self, wid: str) -> WorldEval:
@@ -59,6 +63,8 @@ class Evaluator:
         self.ended.add(wid)
         self.evals.pop(wid, None)
         self.objects.pop(wid, None)
+        self.clock.pop(wid, None)
+        self.scored.pop(wid, None)
         if wid in self.writers:
             self.writers.pop(wid)[0].close()
         for sid in [s for s, w in self.sid_wid.items() if w == wid]:
@@ -86,12 +92,12 @@ class Evaluator:
         fp = [p for p in env.data.get("footprint", []) if p]
         st.footprint = fp if len(fp) >= 3 else None
         truth = st.in_view(env.frame)
-        if not truth:
+        t = self.clock.get(wid)
+        if not truth or t is None:
             return
         est = [(k, p["grp"], (p["xyz"][0], p["xyz"][1])) for k, p in enumerate(env.data.get("pts", []))
                if p.get("xyz") and p["grp"] in TRUTH_GROUP.values()]
         pairs, _, _ = match(truth, est)
-        t = time.time()
         txy = {tid: xy for tid, _, xy in truth}
         ev = self.ev(wid)
         for tid, k, err in pairs:
@@ -106,6 +112,8 @@ class Evaluator:
         if wid in self.ended:
             return
         objs = self.objects[wid]
+        if env.data.get("t"):
+            self.clock[wid] = env.data["t"]
         for o in env.data.get("objects", []):
             objs[o["oid"]] = o
         for oid in env.data.get("expired", []) + env.data.get("forgotten", []):
@@ -114,8 +122,11 @@ class Evaluator:
     async def tick(self) -> None:
         while True:
             await asyncio.sleep(0.5)
-            t = time.time()
             for wid in sorted(set(self.sid_wid.values())):
+                t = self.clock.get(wid)
+                if t is None or t == self.scored.get(wid):
+                    continue  # no world clock yet, or a paused replay: nothing new to score
+                self.scored[wid] = t
                 try:
                     await self.evaluate(wid, t)
                 except Exception:
@@ -138,7 +149,8 @@ class Evaluator:
             if st.footprint:
                 footprints.append(st.footprint)
         truth = list(seen.values())
-        active = [o for o in self.objects[wid].values() if o.get("state") == "active"]
+        objs = self.objects[wid]
+        active = [o for o in objs.values() if o.get("state") == "active"]
         est = [(o["oid"], o["grp"], tuple(o["xy"])) for o in active]
         pairs, _, unmatched_e = match(truth, est)
         ev = self.ev(wid)
@@ -152,11 +164,18 @@ class Evaluator:
             if oid is not None:
                 ev.detect[grp][0] += 1
                 ev.add("world", grp, err, t)
+                ev.forecast(objs[oid], tkey[1])
                 exy = next(e[2] for e in est if e[0] == oid)
                 self.write(wid, [round(t, 3), "world", wid, tkey[0], None, grp, tkey[1], oid, round(err, 3), *xy, *exy])
+        for grp, tid, oid, perr, serr, txy, pxy in ev.check(t, {tid: xy for tid, (_, xy) in everywhere.items()}):
+            self.write(wid, [round(t, 3), "pred", wid, None, None, grp, tid, oid, round(perr, 3), *txy, *pxy])
+            self.write(wid, [round(t, 3), "still", wid, None, None, grp, tid, oid, round(serr, 3), *txy, None, None])
         false = [est[i][0] for i in unmatched_e if any(inside(fp, *est[i][2]) for fp in footprints)]
         ev.trim(t)
         summ = ev.summary("world")
+        still = ev.summary("still")
+        prediction = {grp: {**s, "still_cep50_m": still[grp]["cep50_m"], "still_cep90_m": still[grp]["cep90_m"]}
+                      for grp, s in ev.summary("pred").items() if s["n"]}
         groups = {}
         for grp in {x["grp"] for x in out} | set(summ):
             mine = [x for x in out if x["grp"] == grp]
@@ -164,8 +183,9 @@ class Evaluator:
                            "in_view": len(mine)}
         out += [{"truth_id": tid, "grp": grp, "xy": xy, "in_view": False}
                 for tid, (grp, xy) in everywhere.items() if tid not in seen]
-        data = EvalData.model_validate({"window_s": WINDOW_S, "groups": groups, "truth": out, "false_objects": false})
-        await publish(self.nc, f"eval.{wid}", Envelope(wid=wid, ts={"evaluator": [t, time.time()]},
+        data = EvalData.model_validate({"window_s": WINDOW_S, "groups": groups, "prediction": prediction,
+                                        "truth": out, "false_objects": false})
+        await publish(self.nc, f"eval.{wid}", Envelope(wid=wid, ts={"evaluator": [time.time()] * 2},
                                                          data=data.model_dump(exclude_none=True)))
 
 
@@ -205,7 +225,7 @@ def _ev(wid: str) -> WorldEval:
 @app.get("/worlds/{wid}/eval")
 async def window(wid: str):
     ev = _ev(wid)
-    return {"wid": wid, "window_s": ev.window_s, "world": ev.summary("world"), "geo": ev.summary("geo")}
+    return {"wid": wid, "window_s": ev.window_s, **{lv: ev.summary(lv) for lv in ("world", "geo", "pred", "still")}}
 
 
 @app.get("/worlds/{wid}/eval/report")
