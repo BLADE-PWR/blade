@@ -88,8 +88,12 @@ export type GroupEval = { n: number; cep50_m?: number; cep90_m?: number; detecte
 export type PredictionEval = { n: number; cep50_m?: number; cep90_m?: number; still_cep50_m?: number;
   still_cep90_m?: number };
 
+// "~N hidden" badges against the true units there: shares exact / off by at most one, mean of badge - true
+export type HiddenCountEval = { n: number; exact?: number; within_1?: number; mean_diff?: number };
+
 export type EvalData = { window_s: number; groups: Record<string, GroupEval>;
-  prediction?: Record<string, PredictionEval>; truth: TruthMatch[]; false_objects?: string[] };
+  prediction?: Record<string, PredictionEval>; hidden_count?: HiddenCountEval; truth: TruthMatch[];
+  false_objects?: string[] };
 
 export type StreamDiag = { fps_in: number; fps_out: number; dropped: number; latency_ms?: number | null };
 

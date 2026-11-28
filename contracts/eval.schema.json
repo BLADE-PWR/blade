@@ -47,6 +47,59 @@
       "title": "GroupEval",
       "type": "object"
     },
+    "HiddenCountEval": {
+      "properties": {
+        "exact": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "share where the badge's count is the true count",
+          "title": "Exact"
+        },
+        "mean_diff": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "mean of badge count minus true count: + too many",
+          "title": "Mean Diff"
+        },
+        "n": {
+          "description": "badge samples (each badge, each evaluation)",
+          "title": "N",
+          "type": "integer"
+        },
+        "within_1": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "share off by at most one",
+          "title": "Within 1"
+        }
+      },
+      "required": [
+        "n"
+      ],
+      "title": "HiddenCountEval",
+      "type": "object"
+    },
     "PredictionEval": {
       "properties": {
         "cep50_m": {
@@ -188,6 +241,18 @@
       },
       "title": "Groups",
       "type": "object"
+    },
+    "hidden_count": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/HiddenCountEval"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "\"~N hidden\" badges against the true units there"
     },
     "prediction": {
       "additionalProperties": {

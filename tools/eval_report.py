@@ -7,7 +7,7 @@ import csv
 import glob
 from collections import defaultdict
 
-from blade_evaluator.evaluate import cep
+from blade_evaluator.evaluate import cep, count_stats
 
 
 def main() -> int:
@@ -20,9 +20,13 @@ def main() -> int:
         print("no CSV files match")
         return 1
     errs: dict[tuple, list[float]] = defaultdict(list)
+    hidden: list[float] = []  # badge count minus true count
     for f in files:
         with open(f) as fh:
             for r in csv.DictReader(fh):
+                if r["level"] == "hidden":
+                    hidden.append(float(r["err_m"]))
+                    continue
                 key = (r["level"], r["grp"]) if args.by == "grp" else (r["level"], r["grp"], r[args.by])
                 errs[key].append(float(r["err_m"]))
     head = ["level", "group"] + ([args.by] if args.by != "grp" else []) + ["n", "CEP50 m", "CEP90 m", "mean m"]
@@ -35,9 +39,14 @@ def main() -> int:
     print("|" + "---|" * len(head))
     for r in rows:
         print("| " + " | ".join(r) + " |")
+    if hidden:
+        s = count_stats(hidden)
+        print("\n| hidden badges | n | exact | within 1 | mean (badge - true) |\n|---|---|---|---|---|")
+        print(f"| all | {s['n']} | {s['exact']:.0%} | {s['within_1']:.0%} | {s['mean_diff']:+.2f} |")
     print(f"\n{len(files)} file(s). geo = every georef point against truth in the same frame; "
           "world = world objects after fusion; pred = 30 s predictions against the unit 30 s later; "
-          "still = the place last seen against the same (no prediction).")
+          "still = the place last seen against the same (no prediction); hidden badges = the count of each "
+          "\"~N hidden\" badge against the true units not seen now within 30 m of its objects.")
     return 0
 
 

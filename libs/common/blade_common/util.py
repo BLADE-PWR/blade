@@ -1,8 +1,29 @@
 from __future__ import annotations
 
+import math
 import shutil
 import zipfile
 from pathlib import Path
+
+
+def link(objs: list[dict], radius_m: float) -> list[list[dict]]:
+    """Single linkage: objects within radius_m of one another, directly or through others."""
+    seen: set[str] = set()
+    groups = []
+    for o in objs:
+        if o["oid"] in seen:
+            continue
+        group, todo = [], [o]
+        seen.add(o["oid"])
+        while todo:
+            a = todo.pop()
+            group.append(a)
+            for b in objs:
+                if b["oid"] not in seen and math.dist(a["xy"], b["xy"]) <= radius_m:
+                    seen.add(b["oid"])
+                    todo.append(b)
+        groups.append(group)
+    return groups
 
 
 def inside(poly, x: float, y: float) -> bool:

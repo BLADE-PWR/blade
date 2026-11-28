@@ -5,6 +5,8 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
+from blade_common.util import link
+
 PAD_M = 20.0  # m, the outline reaches this far around the outermost objects (so one object has an area too)
 PAD_POINTS = 12
 
@@ -14,26 +16,6 @@ class Params:
     radius_m: float = 150.0
     min_count: int = 2
     max_age_s: float = 60.0  # stale objects count as long as this since they were last seen
-
-
-def link(objs: list[dict], radius_m: float) -> list[list[dict]]:
-    """Single linkage: objects within radius_m of one another, directly or through others."""
-    seen: set[str] = set()
-    groups = []
-    for o in objs:
-        if o["oid"] in seen:
-            continue
-        group, todo = [], [o]
-        seen.add(o["oid"])
-        while todo:
-            a = todo.pop()
-            group.append(a)
-            for b in objs:
-                if b["oid"] not in seen and math.dist(a["xy"], b["xy"]) <= radius_m:
-                    seen.add(b["oid"])
-                    todo.append(b)
-        groups.append(group)
-    return groups
 
 
 def mean_vel(vels: list[tuple[float, float]]) -> tuple[float, float] | None:

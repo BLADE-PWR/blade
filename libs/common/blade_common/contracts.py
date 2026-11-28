@@ -249,10 +249,18 @@ class PredictionEval(BaseModel):
     still_cep90_m: float | None = None
 
 
+class HiddenCountEval(BaseModel):
+    n: int = Field(description="badge samples (each badge, each evaluation)")
+    exact: float | None = Field(None, description="share where the badge's count is the true count")
+    within_1: float | None = Field(None, description="share off by at most one")
+    mean_diff: float | None = Field(None, description="mean of badge count minus true count: + too many")
+
+
 class EvalData(BaseModel):
     window_s: float
     groups: dict[str, GroupEval]
     prediction: dict[str, PredictionEval] = Field(default_factory=dict, description="per group, over window_s")
+    hidden_count: HiddenCountEval | None = Field(None, description='"~N hidden" badges against the true units there')
     truth: list[TruthMatch] = Field(description="true positions of every known object: the ones in view with their "
                                     "world match, the others with in_view false")
     false_objects: list[str] = Field(default_factory=list, description="active world objects with no truth nearby")

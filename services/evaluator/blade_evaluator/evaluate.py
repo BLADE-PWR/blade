@@ -1,7 +1,8 @@
 """Localisation error against sim truth for objects inside the camera footprint: `geo` (every georef
 point) and `world` (every active world object). Greedy matching inside a per-group gate;
 CEP50 / CEP90 = median / 90th percentile. `pred`: a world object's 30 s prediction against where its unit really is
-30 s later, in view or not; `still`: the same against the place it was last seen, the guess without prediction."""
+30 s later, in view or not; `still`: the same against the place it was last seen, the guess without prediction.
+`hidden`: the count of each "~N hidden" badge (as the frontend groups them) minus the true units there."""
 from __future__ import annotations
 
 import math
@@ -9,7 +10,7 @@ from collections import OrderedDict, defaultdict, deque
 
 import numpy as np
 
-from blade_common.util import inside
+from blade_common.util import inside, link
 
 GATE_M = {"soldier": 10.0, "tank": 20.0, "military_vehicle": 20.0}
 # sim truth class -> detector group; the game sends tanks as tracked_vehicle
@@ -18,6 +19,8 @@ TRUTH_GROUP = {"soldier": "soldier", "tank": "tank", "tracked_vehicle": "tank", 
 PRED_S = 30.0  # the prediction horizon checked
 PRED_EVERY_S = 1.0  # at most one prediction per object this often
 PRED_LATE_S = 1.0  # a prediction checked later than this after it is due is dropped: the unit has moved on
+HIDDEN_LINK_M = 30.0  # as the frontend's badges: hidden objects this close, directly or through others, share one
+HIDDEN_MIN = 2  # objects in a badge
 
 
 def match(truth: list[tuple], est: list[tuple]) -> tuple[list[tuple], set, set]:
@@ -43,6 +46,26 @@ def cep(errs) -> tuple[float | None, float | None]:
         return None, None
     c50, c90 = np.percentile(np.asarray(errs, dtype=float), [50, 90])
     return round(float(c50), 2), round(float(c90), 2)
+
+
+def count_stats(diffs) -> dict:
+    """Badge count minus true count, per sample -> share exact, share off by at most one, mean (+: too many)."""
+    n = len(diffs)
+    if not n:
+        return {"n": 0}
+    return {"n": n, "exact": round(sum(d == 0 for d in diffs) / n, 3),
+            "within_1": round(sum(abs(d) <= 1 for d in diffs) / n, 3), "mean_diff": round(sum(diffs) / n, 2)}
+
+
+def hidden_badges(objs: list[dict], truth: list[tuple]) -> list[tuple]:
+    """The "~N hidden" badges of the map against truth [(x, y)] of the units not seen now:
+    -> [(objects in the badge, true units within HIDDEN_LINK_M of them)]"""
+    hidden = [o for o in objs if o.get("state") == "stale" and o.get("hidden")]
+    out = []
+    for g in link(hidden, HIDDEN_LINK_M):
+        if len(g) >= HIDDEN_MIN:
+            out.append((g, sum(any(math.dist(xy, o["xy"]) <= HIDDEN_LINK_M for o in g) for xy in truth)))
+    return out
 
 
 class StreamTruth:
@@ -133,7 +156,9 @@ class WorldEval:
     def report(self) -> dict:
         rep = {}
         for level, groups in self.totals.items():
-            rep[level] = {g: dict(zip(("cep50_m", "cep90_m"), cep(e)), n=len(e)) for g, e in groups.items()}
+            if level != "hidden":
+                rep[level] = {g: dict(zip(("cep50_m", "cep90_m"), cep(e)), n=len(e)) for g, e in groups.items()}
+        rep["hidden_count"] = count_stats(self.totals["hidden"]["all"])
         rep["detection"] = {g: {"matched": m, "in_view": v, "rate": round(m / v, 3) if v else None}
                             for g, (m, v) in self.detect.items()}
         return rep

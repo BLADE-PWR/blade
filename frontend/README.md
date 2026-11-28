@@ -12,7 +12,7 @@ Two views, in English, switched in the top bar. The layout follows the accepted 
   video (previews of all drones, the chosen drone, a small map, state per service, settings: the world's map, map background and alert rules, then the chosen drone's detector model).
   Under the state, in a simulation (the evaluator has sim truth): accuracy against truth over the last 30 s,
   for testing: position error, detected units in view, and the 30 s prediction error next to the error of taking
-  the object as standing still where last seen.
+  the object as standing still where last seen, and how often the "~N hidden" badges count right.
 
 An unseen object is "hidden" when the world says so (`hidden`, see the world README), otherwise "out of view".
 On the map, two or more unseen objects of one kind close together (within 30 m)

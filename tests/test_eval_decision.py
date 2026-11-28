@@ -2,7 +2,7 @@ import blade_decision.main as dm
 from blade_common.contracts import Envelope
 from blade_decision.clusters import Grouper, Params, area, outline
 from blade_decision.main import Engine
-from blade_evaluator.evaluate import StreamTruth, WorldEval, cep, inside, match
+from blade_evaluator.evaluate import StreamTruth, WorldEval, cep, count_stats, hidden_badges, inside, match
 
 
 def obj(oid, grp, x, y, n=50, sigma=2.0, state="active", last=100.0, vel=(0.0, 0.0)):
@@ -53,6 +53,19 @@ def test_30s_prediction_is_checked_against_the_unit_when_due():
     assert ev.summary("pred")["tank"]["cep50_m"] == 10.0 and ev.summary("still")["tank"]["cep50_m"] == 290.0
     ev.forecast({**o, "last": 102.0}, 7)
     assert ev.check(140.0, {7: (290, 0)}) == [] and not ev.pending  # checked too late: dropped
+
+
+def test_hidden_badges_are_counted_against_the_units_there():
+    objs = [obj("a", "soldier", 0, 0, state="stale"), obj("b", "soldier", 20, 0, state="stale"),
+            obj("c", "soldier", 45, 0, state="stale"),  # linked through b, like the map's badge
+            obj("d", "soldier", 500, 0, state="stale"),  # alone: no badge
+            obj("e", "soldier", 520, 0, state="stale")]  # out of view, not hidden: no badge
+    for o in objs[:4]:
+        o["hidden"] = True
+    truth = [(1, 1), (21, 2), (60, 0), (300, 0)]  # 3 units near the badge, one far away
+    ((g, n),) = hidden_badges(objs, truth)
+    assert sorted(o["oid"] for o in g) == ["a", "b", "c"] and n == 3
+    assert count_stats([0, 0, 1, -2]) == {"n": 4, "exact": 0.5, "within_1": 0.75, "mean_diff": -0.25}
 
 
 def test_vehicle_group_raises_and_clears():

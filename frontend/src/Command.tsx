@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 
 import type { MainPanel } from "./App";
 import { nameOf } from "./classes";
-import type { Vec2 } from "./contracts";
+import type { HiddenCountEval, Vec2 } from "./contracts";
 import { getJSON, send } from "./gateway";
 import { AlertList } from "./Lists";
 import { type Background, MapView } from "./MapView";
@@ -225,6 +225,11 @@ const metres = (v?: number) => (v == null ? "-" : `${v.toFixed(1)} m`);
 const perGroup = <T,>(groups: [string, T][], text: (g: T) => string, none: string) =>
   groups.length ? groups.map(([grp, g]) => `${nameOf(grp)} ${text(g)}`).join(" · ") : none;
 
+const percent = (v?: number) => `${Math.round((v ?? 0) * 100)}%`;
+const hiddenCount = (h?: HiddenCountEval) => !h?.n ? "no hidden badge yet"
+  : `${percent(h.exact)} exact, ${percent(h.within_1)} within 1, on average ${(h.mean_diff ?? 0) > 0 ? "+" : ""}${
+    (h.mean_diff ?? 0).toFixed(1)}`;
+
 /** The pipeline against the game's sim truth, from the evaluator. For testing: only a simulation has truth. */
 function AccuracyPanel({ sit, sid }: { sit: Situation; sid: string | null }) {
   const e = shownWorld(sit, sid).eval;
@@ -246,6 +251,8 @@ function AccuracyPanel({ sit, sid }: { sit: Situation; sid: string | null }) {
         <dd>{perGroup(Object.entries(e.prediction ?? {}),
           (p) => `${metres(p.cep50_m)}, ${metres(p.still_cep50_m)} if taken as standing still`,
           "no moving object checked yet")}</dd>
+        <dt>Hidden badges, count against truth</dt>
+        <dd>{hiddenCount(e.hidden_count)}</dd>
       </dl>
     </section>
   );

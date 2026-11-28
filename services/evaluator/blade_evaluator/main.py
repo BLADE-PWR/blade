@@ -1,5 +1,5 @@
 """evaluator: truth + registry + geo.<sid> + world.<wid>.objects -> eval.<wid> (2/s): CEP per group,
-detection counts, 30 s prediction error, false objects. Matched samples also go to EVAL_DIR/*.csv
+detection counts, 30 s prediction error, hidden badge counts, false objects. Matched samples also go to EVAL_DIR/*.csv
 (tools/eval_report.py). Times are the world clock (from world.<wid>.objects): nothing is scored while a replay is
 paused."""
 from __future__ import annotations
@@ -20,7 +20,7 @@ from blade_common.contracts import Envelope, EvalData
 from blade_common.service import env_float, env_str, run_app
 from blade_common.util import inside
 
-from .evaluate import TRUTH_GROUP, StreamTruth, WorldEval, match
+from .evaluate import TRUTH_GROUP, StreamTruth, WorldEval, count_stats, hidden_badges, match
 
 log = logging.getLogger("evaluator")
 EVAL_DIR = Path(env_str("EVAL_DIR", "state/eval"))
@@ -170,6 +170,14 @@ class Evaluator:
         for grp, tid, oid, perr, serr, txy, pxy in ev.check(t, {tid: xy for tid, (_, xy) in everywhere.items()}):
             self.write(wid, [round(t, 3), "pred", wid, None, None, grp, tid, oid, round(perr, 3), *txy, *pxy])
             self.write(wid, [round(t, 3), "still", wid, None, None, grp, tid, oid, round(serr, 3), *txy, None, None])
+        # units seen now are not in a badge: a squad half outside a building has only the rest hidden
+        matched = {tkey[1] for tkey in by_truth}
+        unseen = [xy for tid, (_, xy) in everywhere.items() if tid not in matched]
+        for g, n in hidden_badges(list(objs.values()), unseen):
+            ev.add("hidden", "all", len(g) - n, t)
+            cx, cy = (sum(o["xy"][i] for o in g) / len(g) for i in (0, 1))
+            self.write(wid, [round(t, 3), "hidden", wid, None, None, "all", n, len(g), len(g) - n, None, None,
+                             round(cx, 2), round(cy, 2)])
         false = [est[i][0] for i in unmatched_e if any(inside(fp, *est[i][2]) for fp in footprints)]
         ev.trim(t)
         summ = ev.summary("world")
@@ -183,8 +191,9 @@ class Evaluator:
                            "in_view": len(mine)}
         out += [{"truth_id": tid, "grp": grp, "xy": xy, "in_view": False}
                 for tid, (grp, xy) in everywhere.items() if tid not in seen]
+        hidden = count_stats([d for _, d in ev.samples["hidden"]["all"]])
         data = EvalData.model_validate({"window_s": WINDOW_S, "groups": groups, "prediction": prediction,
-                                        "truth": out, "false_objects": false})
+                                        "hidden_count": hidden, "truth": out, "false_objects": false})
         await publish(self.nc, f"eval.{wid}", Envelope(wid=wid, ts={"evaluator": [time.time()] * 2},
                                                          data=data.model_dump(exclude_none=True)))
 
@@ -225,7 +234,8 @@ def _ev(wid: str) -> WorldEval:
 @app.get("/worlds/{wid}/eval")
 async def window(wid: str):
     ev = _ev(wid)
-    return {"wid": wid, "window_s": ev.window_s, **{lv: ev.summary(lv) for lv in ("world", "geo", "pred", "still")}}
+    return {"wid": wid, "window_s": ev.window_s, **{lv: ev.summary(lv) for lv in ("world", "geo", "pred", "still")},
+            "hidden_count": count_stats([d for _, d in ev.samples["hidden"]["all"]])}
 
 
 @app.get("/worlds/{wid}/eval/report")
