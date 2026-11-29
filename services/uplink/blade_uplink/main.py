@@ -8,7 +8,9 @@ import contextlib
 import logging
 import signal
 import time
+from collections import defaultdict
 
+import numpy as np
 from av.error import FFmpegError
 
 import frame_code
@@ -23,14 +25,16 @@ log = logging.getLogger("uplink")
 
 
 TEL_LISTEN = ("127.0.0.1", 5005)  # where the zpi_telemetry extension sends
+BAR = frame_code.Bar(x=0, y=0, size=4, nbits=12)  # the frame-number bar the mission draws in the top-left corner
 UDP_MTU = 1280  # Tailscale/VPN-safe; costs one TS packet per datagram on a plain LAN
 TCP_MAX_QUEUE_S = 0.5  # seconds of video that may wait before skipping to the next keyframe
+REPORT_S = 5.0
 # after an encoder failure the new stream waits until ingest has let the old connection go (longer than its
 # SOURCE_IDLE_S), so the drone keeps its id instead of showing up as a second uplink (uav1-2)
 RESTART_WAIT_S = 4.0
 
 
-def main(argv: list[str] | None = None) -> int:
+def parse_args(argv: list[str] | None) -> argparse.Namespace:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--drone", required=True, help="drone name, e.g. uav1 (the server gives it an id)")
     ap.add_argument(
@@ -45,40 +49,119 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument("--fps", type=int, default=60, help="stream frame rate")
     ap.add_argument("--bitrate", default="8M")
-    ap.add_argument("--bar-bits", type=int, default=12, help="data squares in the frame bar")
-    ap.add_argument("--bar-size", type=int, default=4, help="bar square side, screen px")
-    args = ap.parse_args(argv)
+    return ap.parse_args(argv)
+
+
+class Screen:
+    """Grabs the whole of monitor 0; starts the capture again when Windows breaks it."""
+
+    def __init__(self):
+        import comtypes  # Windows only, like dxcam (DXGI desktop duplication), so imported here and not at the top
+        import dxcam
+
+        self.errors = (comtypes.COMError,)
+        self.dxcam = dxcam
+        self.capture = dxcam.create(output_idx=0, output_color="BGR")
+
+    def grab(self) -> np.ndarray | None:
+        """Returns the screen as BGR, or None when there is no new image yet or the capture had to restart."""
+        try:
+            image = self.capture.grab()
+        except self.errors as e:  # e.g. DXGI_ERROR_INVALID_CALL, which dxcam does not recover from
+            log.warning("screen capture failed (%s); starting it again", e)
+            self.capture.release()
+            time.sleep(0.5)
+            self.capture = self.dxcam.create(output_idx=0, output_color="BGR")
+            return None
+        if image is None:
+            time.sleep(0.001)
+        return image
+
+    def release(self) -> None:
+        self.capture.release()
+
+
+class Stream:
+    """The MPEG-TS stream to ingest; starts a new one when the encoder fails."""
+
+    def __init__(self, args: argparse.Namespace):
+        self.args = args
+        self.sink = self.new_sink()
+        self.writer: TsWriter | None = None  # made with the first frame, which gives the size
+
+    def new_sink(self) -> TcpSink | UdpSink:
+        if self.args.transport == "tcp":
+            return TcpSink(self.args.server, ports.VIDEO_UDP, self.args.fps, TCP_MAX_QUEUE_S)
+        return UdpSink(self.args.server, ports.VIDEO_UDP, UDP_MTU)
+
+    def send(self, image: np.ndarray, record: dict, t_capture: float) -> bool:
+        """Encodes and sends one frame with its telemetry. Returns False when the encoder failed (a new stream starts
+        a few seconds later)."""
+        if self.writer is None:
+            a = self.args
+            self.writer = TsWriter(self.sink, a.drone, image.shape[1], image.shape[0], a.fps, a.bitrate)
+        try:
+            self.writer.write(image, record, t_capture)
+        except FFmpegError as e:  # e.g. the GPU encoder failing mid-run
+            log.warning("encoder failed (%s); starting a new stream in %.0f s", e, RESTART_WAIT_S)
+            with contextlib.suppress(Exception):
+                self.writer.close()  # closes the connection too
+            self.writer, self.sink = None, self.new_sink()
+            time.sleep(RESTART_WAIT_S)
+            return False
+        return True
+
+    def close(self) -> None:
+        if self.writer:
+            self.writer.close()
+        else:
+            self.sink.close()
+
+
+def report(stats: dict[str, float], dt: float, stream: Stream, telemetry: Telemetry) -> None:
+    """Logs the last dt seconds: frames sent, frames skipped and why, encode time, bitrate."""
+    log.info(
+        "paired %.1f fps | dup %d unreadable %d no-tel %d | encode %.1f ms | %.1f Mbit/s | %s | tel %s",
+        stats["paired"] / dt,
+        stats["dup"],
+        stats["unreadable"],
+        stats["no_tel"],
+        stats["enc_ms"] / max(stats["paired"], 1),
+        stream.sink.bytes * 8 / dt / 1e6,
+        stream.sink.stats(),
+        telemetry.counts,
+    )
+    stream.sink.bytes = 0
+
+
+def read_number(image: np.ndarray, last_frame: int | None, stats: dict[str, float]) -> int | None:
+    """Returns the game frame number in the image's bar, or None (counted in stats) when the bar is unreadable or the
+    frame is the one grabbed last time."""
+    number = frame_code.decode(image, BAR)
+    if number is None:
+        stats["unreadable"] += 1
+    elif number == last_frame:
+        stats["dup"] += 1
+        return None
+    return number
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
     setup_logging()
-
-    fps = args.fps
-    bar = frame_code.Bar(0, 0, args.bar_size, args.bar_bits)
-    telemetry = Telemetry(TEL_LISTEN, args.drone, args.mission, (args.server, ports.TRUTH_UDP), wrap=bar.wrap)
-    import comtypes  # Windows only, like dxcam (DXGI desktop duplication), so imported here and not at the top
-    import dxcam
-
-    screen = dxcam.create(output_idx=0, output_color="BGR")  # monitor 0, whole screen
+    telemetry = Telemetry(TEL_LISTEN, args.drone, args.mission, (args.server, ports.TRUTH_UDP), wrap=BAR.wrap)
+    screen = Screen()
+    stream = Stream(args)
 
     stop = False
 
-    def _stop(*_):
+    def _stop(*_args: object) -> None:
         nonlocal stop
         stop = True
 
     signal.signal(signal.SIGINT, _stop)
     signal.signal(signal.SIGTERM, _stop)
 
-    def new_sink() -> TcpSink | UdpSink:
-        if args.transport == "tcp":
-            return TcpSink(args.server, ports.VIDEO_UDP, fps, TCP_MAX_QUEUE_S)
-        return UdpSink(args.server, ports.VIDEO_UDP, UDP_MTU)
-
-    sink = new_sink()
-    writer: TsWriter | None = None
-    period, next_grab = 1.0 / fps, 0.0
-    last_frame = None
-    empty_stats = {"paired": 0, "dup": 0, "unreadable": 0, "no_tel": 0, "enc_ms": 0.0}
-    stats = dict(empty_stats)
-    last_report = time.time()
     log.info(
         "uplink %s -> %s:%d (video, %s), :%d (truth); telemetry on %s:%d",
         args.drone,
@@ -88,75 +171,41 @@ def main(argv: list[str] | None = None) -> int:
         ports.TRUTH_UDP,
         *TEL_LISTEN,
     )
+    period, next_grab = 1.0 / args.fps, 0.0
+    last_frame = None
+    stats: defaultdict[str, float] = defaultdict(float)
+    last_report = time.time()
     try:
         while not stop:
             now = time.time()
-            if now - last_report >= 5:
-                dt = now - last_report
-                log.info(
-                    "paired %.1f fps | dup %d unreadable %d no-tel %d | encode %.1f ms | %.1f Mbit/s | %s | tel %s",
-                    stats["paired"] / dt,
-                    stats["dup"],
-                    stats["unreadable"],
-                    stats["no_tel"],
-                    stats["enc_ms"] / max(stats["paired"], 1),
-                    sink.bytes * 8 / dt / 1e6,
-                    sink.stats(),
-                    telemetry.counts,
-                )
-                stats = dict(empty_stats)
-                sink.bytes = 0
+            if now - last_report >= REPORT_S:
+                report(stats, now - last_report, stream, telemetry)
+                stats.clear()
                 last_report = now
-
             if now < next_grab:
                 time.sleep(next_grab - now)
                 continue
-            try:
-                image = screen.grab()
-            except comtypes.COMError as e:  # e.g. DXGI_ERROR_INVALID_CALL, which dxcam does not recover from
-                log.warning("screen capture failed (%s); starting it again", e)
-                screen.release()
-                time.sleep(0.5)
-                screen = dxcam.create(output_idx=0, output_color="BGR")
-                continue
+            image = screen.grab()
             if image is None:
-                time.sleep(0.001)
                 continue
             t_capture = time.time()
-            number = frame_code.decode(image, bar)
+            number = read_number(image, last_frame, stats)
             if number is None:
-                stats["unreadable"] += 1
-                continue
-            if number == last_frame:  # the same game frame grabbed twice
-                stats["dup"] += 1
                 continue
             last_frame = number
             record = telemetry.by_frame.get(number)
             if record is None:
                 stats["no_tel"] += 1
                 continue
-            image = frame_code.strip(image, bar)
-            if writer is None:
-                writer = TsWriter(sink, args.drone, image.shape[1], image.shape[0], fps, args.bitrate)
             record = dict(record, drone=args.drone, mission=args.mission, t_capture=round(t_capture, 6))
             t0 = time.perf_counter()
-            try:
-                writer.write(image, record, t_capture)
-            except FFmpegError as e:  # e.g. the GPU encoder failing mid-run: start a new stream
-                log.warning("encoder failed (%s); starting a new stream in %.0f s", e, RESTART_WAIT_S)
-                with contextlib.suppress(Exception):
-                    writer.close()  # closes the connection too
-                writer, sink = None, new_sink()
-                time.sleep(RESTART_WAIT_S)
+            if not stream.send(frame_code.strip(image, BAR), record, t_capture):
                 continue
             stats["enc_ms"] += (time.perf_counter() - t0) * 1000
             stats["paired"] += 1
             next_grab = max(next_grab + period, now)
     finally:
-        if writer:
-            writer.close()
-        else:
-            sink.close()
+        stream.close()
         screen.release()
         telemetry.close()
     return 0
