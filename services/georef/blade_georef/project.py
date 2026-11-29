@@ -14,7 +14,8 @@ CENTRE_LIFT_M = {"tank": 1.3, "military_vehicle": 1.2}  # half the height of typ
 
 
 def anchor(d: dict) -> tuple[float, float, float]:
-    """-> pixel (u, v) and the height above terrain the ray is cut at."""
+    """Returns the pixel (u, v) of a detection's box to place it by, and the height above the terrain its ray is
+    cut at."""
     x1, y1, x2, y2 = d["box"]
     lift = CENTRE_LIFT_M.get(d["grp"])
     if lift is None:
@@ -23,19 +24,21 @@ def anchor(d: dict) -> tuple[float, float, float]:
 
 
 def project_frame(terrain: Terrain, tel: dict, dets: list[dict]) -> dict:
+    """Returns the GeoData fields of one frame: each detection's ground point and sigma, the camera, the footprint
+    under the image corners and the image centre's ground point."""
     cam = Camera(tel)
-    W, H = cam.width, cam.height
+    w, h = cam.width, cam.height
     anchors = [anchor(d) for d in dets]
-    px = [(u, v) for u, v, _ in anchors] + [(0, 0), (W, 0), (W, H), (0, H), (W / 2, H / 2)]
+    px = [(u, v) for u, v, _ in anchors] + [(0, 0), (w, 0), (w, h), (0, h), (w / 2, h / 2)]
     lifts = np.array([lift for _, _, lift in anchors] + [0.0] * 5)
     arr = np.asarray(px, dtype=np.float64)
     rays = cam.rays(arr[:, 0], arr[:, 1])
     hits = np.full((len(px), 3), np.nan)
     for lift in np.unique(lifts):  # lowering the camera = raising the terrain
         sel = lifts == lift
-        h = terrain.intersect(cam.pos - np.array([0.0, 0.0, lift]), rays[sel])
-        h[:, 2] = terrain.height(h[:, 0], h[:, 1]) if lift else h[:, 2]
-        hits[sel] = h
+        hit = terrain.intersect(cam.pos - np.array([0.0, 0.0, lift]), rays[sel])
+        hit[:, 2] = terrain.height(hit[:, 0], hit[:, 1]) if lift else hit[:, 2]
+        hits[sel] = hit
     n = len(dets)
     pts = []
     for d, ray, hit in zip(dets, rays[:n], hits[:n]):
@@ -54,7 +57,7 @@ def project_frame(terrain: Terrain, tel: dict, dets: list[dict]) -> dict:
                 2,
             )
         pts.append(p)
-    footprint = [[round(float(h[0]), 1), round(float(h[1]), 1)] if np.isfinite(h[0]) else None for h in hits[n : n + 4]]
+    footprint = [[round(float(c[0]), 1), round(float(c[1]), 1)] if np.isfinite(c[0]) else None for c in hits[n : n + 4]]
     centre = hits[n + 4]
     out = {"camera": [round(float(v), 2) for v in cam.pos], "footprint": footprint, "pts": pts}
     if np.isfinite(centre[0]):

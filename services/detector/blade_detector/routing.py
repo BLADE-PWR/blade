@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from typing import NamedTuple
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -20,8 +21,8 @@ HOLD_S = 1.0
 
 class Entry(BaseModel):
     model: str
-    min_px: float | None = Field(None, ge=0, description="overrides scale.min_px of model.yaml")
-    max_px: float | None = Field(None, ge=0, description="overrides scale.max_px of model.yaml")
+    min_px: float | None = Field(default=None, ge=0, description="overrides scale.min_px of model.yaml")
+    max_px: float | None = Field(default=None, ge=0, description="overrides scale.max_px of model.yaml")
 
 
 class Routing(BaseModel):
@@ -30,9 +31,9 @@ class Routing(BaseModel):
 
     models: list[Entry] = []
     # the running model keeps the stream while its range, widened by this fraction, holds it
-    margin: float = Field(MARGIN, ge=0, lt=1)
+    margin: float = Field(default=MARGIN, ge=0, lt=1)
     # a model (or none) takes over only after the frame stays outside the running one this long
-    hold_s: float = Field(HOLD_S, ge=0)
+    hold_s: float = Field(default=HOLD_S, ge=0)
 
     @field_validator("models")
     @classmethod
@@ -43,7 +44,8 @@ class Routing(BaseModel):
 
 
 def scale_range(pkg: ModelPackage, entry: Entry) -> tuple[float, float, float]:
-    """(object_m, min_px, max_px) of a model in the routing: the entry's override, else model.yaml, else open."""
+    """Returns (object_m, min_px, max_px) of a model in the routing: the entry's override, else model.yaml, else
+    open."""
     sc = pkg.scale
     lo = entry.min_px if entry.min_px is not None else sc.get("min_px")
     hi = entry.max_px if entry.max_px is not None else sc.get("max_px")
@@ -51,6 +53,7 @@ def scale_range(pkg: ModelPackage, entry: Entry) -> tuple[float, float, float]:
 
 
 def describe(routing: Routing, packages: dict[str, ModelPackage]) -> dict:
+    """Returns the routing as GET /routing shows it: each model with the range it runs in and where that comes from."""
     out = []
     for e in routing.models:
         pkg = packages.get(e.model)
@@ -71,7 +74,7 @@ def describe(routing: Routing, packages: dict[str, ModelPackage]) -> dict:
 @dataclass
 class Choice:
     model: str | None
-    px: float | None
+    px: float | None  # the reference object's size at the input of the frame's first model
 
 
 @dataclass
@@ -80,14 +83,23 @@ class _Stream:
     pending: tuple[str | None, float] | None = None  # (model, since when) the frame points to instead of the running
 
 
-def _rows(routing: Routing, packages: dict[str, ModelPackage], tel: dict, img_w: int, img_h: int) -> list[tuple]:
-    rows = []  # (model id, px, lo, hi)
+class _Fit(NamedTuple):
+    model: str
+    px: float  # the model's reference object in this frame, px at its input
+    lo: float
+    hi: float
+
+
+def _fits(routing: Routing, packages: dict[str, ModelPackage], tel: dict, img_w: int, img_h: int) -> list[_Fit]:
+    """Returns, for each loaded model of the routing in order, how big its reference object is in this frame and the
+    range the model works in."""
+    fits = []
     for e in routing.models:
         pkg = packages.get(e.model)
         if pkg is not None:
             obj, lo, hi = scale_range(pkg, e)
-            rows.append((e.model, px_on_target(tel, obj, pkg.imgsz_max, img_w, img_h), lo, hi))
-    return rows
+            fits.append(_Fit(e.model, px_on_target(tel, obj, pkg.imgsz_max, img_w, img_h), lo, hi))
+    return fits
 
 
 class Router:
@@ -106,34 +118,35 @@ class Router:
     def choose(
         self, routing: Routing, packages: dict[str, ModelPackage], sid: str, tel: dict, img_w: int, img_h: int, t: float
     ) -> Choice:
-        rows = _rows(routing, packages, tel, img_w, img_h)
+        """Returns the model that runs this frame of stream sid (None: no model covers its scale)."""
+        fits = _fits(routing, packages, tel, img_w, img_h)
         s = self.streams.get(sid)
-        if not rows or math.isnan(rows[0][1]):  # nothing to run, or no range: the last choice stays
-            return s.choice if s else Choice(rows[0][0] if rows else None, None)
-        first = next((m for m, px, lo, hi in rows if lo <= px <= hi), None)
+        if not fits or math.isnan(fits[0].px):  # nothing to run, or no laser range: the last choice stays
+            return s.choice if s else Choice(fits[0].model if fits else None, None)
+        first = next((f.model for f in fits if f.lo <= f.px <= f.hi), None)
         if s is None:
-            s = self.streams[sid] = _Stream(Choice(first, rows[0][1]))
+            s = self.streams[sid] = _Stream(Choice(first, fits[0].px))
             return s.choice
-        s.choice = self._settle(s, routing, rows, first, t)
+        s.choice = self._settle(s, routing, fits, first, t)
         return s.choice
 
     @staticmethod
-    def _settle(s: _Stream, routing: Routing, rows: list[tuple], first: str | None, t: float) -> Choice:
-        """The running model stays while its range, widened by the margin, holds the frame; another (or none) takes
-        over after the frame has pointed to it for hold_s."""
-        by_model = {m: (px, lo, hi) for m, px, lo, hi in rows}
-        cur = s.choice.model
-        if cur in by_model:
-            px, lo, hi = by_model[cur]
-            if lo * (1 - routing.margin) <= px <= hi * (1 + routing.margin):
+    def _settle(s: _Stream, routing: Routing, fits: list[_Fit], first: str | None, t: float) -> Choice:
+        """Returns the stream's next choice: the running model stays while its range, widened by the margin, holds the
+        frame; another (or none) takes over after the frame has pointed to it for hold_s."""
+        by_model = {f.model: f for f in fits}
+        running = s.choice.model
+        if running in by_model:
+            f = by_model[running]
+            if f.lo * (1 - routing.margin) <= f.px <= f.hi * (1 + routing.margin):
                 s.pending = None
-                return Choice(cur, px)
-        elif first is None and cur is None:  # still no model for the scene
+                return Choice(running, f.px)
+        elif first is None and running is None:  # still no model for the scene
             s.pending = None
-            return Choice(None, rows[0][1])
+            return Choice(None, fits[0].px)
         if s.pending is None or s.pending[0] != first:
             s.pending = (first, t)
         if t - s.pending[1] >= routing.hold_s:
             s.pending = None
-            return Choice(first, by_model[first][0] if first else rows[0][1])
-        return Choice(cur, by_model[cur][0] if cur in by_model else rows[0][1])  # still waiting
+            return Choice(first, by_model[first].px if first else fits[0].px)
+        return Choice(running, by_model[running].px if running in by_model else fits[0].px)  # still waiting

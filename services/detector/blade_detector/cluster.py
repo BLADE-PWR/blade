@@ -12,6 +12,10 @@ import logging
 import os
 import socket
 import time
+from collections.abc import Callable
+
+from nats.aio.client import Client as NATS
+from nats.js.kv import KeyValue
 
 from blade_common.bus import kv_bucket, kv_read
 
@@ -23,21 +27,25 @@ ROUTING_KEY = "auto"
 
 
 def rendezvous(sid: str, instances: list[str]) -> str | None:
+    """Returns the instance rendezvous hashing gives stream sid to: the same one on every replica."""
     return max(instances, key=lambda i: hashlib.sha1(f"{sid}|{i}".encode()).digest(), default=None)
 
 
 class Cluster:
+    """This replica's view of the others, kept fresh by run()."""
+
     def __init__(self, instance: str | None = None):
         self.me = instance or os.environ.get("INSTANCE") or f"{socket.gethostname()}-{os.getpid()}"
         self.live: list[str] = [self.me]
         self.peers: dict[str, dict] = {}  # instance -> its last heartbeat (models, streams, auto)
-        self.assign: dict[str, dict] = {}
-        self.kv_det = None
-        self.kv_assign = None
-        self.kv_routing = None
+        self.assign: dict[str, dict] = {}  # sid -> {instance, model, conf} the gateway set for it
+        self.kv_det: KeyValue | None = None
+        self.kv_assign: KeyValue | None = None
+        self.kv_routing: KeyValue | None = None
         self.routing: Routing | None = None  # the auto routing as the operator set it, None: AUTO_MODELS
 
-    async def connect(self, nc) -> None:
+    async def connect(self, nc: NATS) -> None:
+        """Opens the key-value buckets; without JetStream the replica works alone."""
         try:
             js = nc.jetstream()
             self.kv_det = await kv_bucket(js, "detectors", ttl=10)
@@ -47,22 +55,26 @@ class Cluster:
             log.warning("JetStream KV unavailable (%s): this replica runs every stream", e)
 
     def owner(self, sid: str) -> str | None:
+        """Returns the replica that runs stream sid: the one assigned, while it is alive, else the hashed one."""
         a = self.assign.get(sid)
         if a and a.get("instance") in self.live:
             return a["instance"]
         return rendezvous(sid, self.live)
 
     def mine(self, sid: str) -> bool:
+        """Returns whether this replica runs stream sid."""
         return self.kv_det is None or self.owner(sid) == self.me
 
     def model(self, sid: str) -> str | None:
+        """Returns the model set for stream sid, or None for the default."""
         return (self.assign.get(sid) or {}).get("model")
 
     def conf(self, sid: str) -> float | None:
+        """Returns the box threshold set for stream sid, or None for the model's."""
         return (self.assign.get(sid) or {}).get("conf")
 
     async def move(self, old: str, new: str, fields: tuple[str, ...]) -> None:
-        """The same drone under a new stream id: its settings (fields) go along, the old entry goes."""
+        """Moves the settings (fields) of stream old to new, the same drone under a new id, and deletes old's entry."""
         a = self.assign.pop(old, None)
         keep = {k: a[k] for k in fields if a and a.get(k) is not None}
         if keep and not any(self.assign.get(new, {}).get(k) is not None for k in fields):  # not set for it already
@@ -78,10 +90,11 @@ class Cluster:
             await self.kv_assign.put(sid, json.dumps(a).encode())
 
     def lacking(self, model: str) -> list[str]:
-        """The other live replicas whose last heartbeat does not list the model as loaded."""
+        """Returns the other live replicas whose last heartbeat does not list the model as loaded."""
         return [i for i in self.live if i != self.me and model not in self.peers.get(i, {}).get("models", [])]
 
     async def set_routing(self, routing: Routing | None) -> None:
+        """Sets the auto routing for every replica (None: back to AUTO_MODELS)."""
         self.routing = routing
         if self.kv_routing is None:  # no JetStream: the routing of this replica only
             return
@@ -92,8 +105,8 @@ class Cluster:
             await self.kv_routing.put(ROUTING_KEY, routing.model_dump_json(exclude_none=True).encode())
 
     def _take_routing(self, raw: dict | None) -> None:
-        """The routing KV holds, parsed once per refresh; a change is logged, so a routing set in the UI that
-        outlives a restart shows in the log."""
+        """Takes the routing the KV holds, parsed once per refresh. A change is logged, so a routing set in the UI
+        that outlives a restart shows in the log."""
         try:
             new = Routing.model_validate(raw) if raw else None
         except ValueError:
@@ -108,8 +121,9 @@ class Cluster:
             )
             self.routing = new
 
-    async def run(self, status) -> None:
-        """Heartbeat and refresh; status() -> dict with this replica's models and streams."""
+    async def run(self, status: Callable[[], dict]) -> None:
+        """Every HEARTBEAT_S, forever: publishes this replica's status() (its models and streams) and reads the
+        others', the assignments and the routing."""
         while True:
             if self.kv_det is not None:
                 try:
@@ -120,7 +134,8 @@ class Cluster:
                     dets = await kv_read(self.kv_det)
                     self.peers = {k: v for k, v in dets.items() if t - v.get("t", 0) < 3 * HEARTBEAT_S}
                     self.live = sorted(self.peers) or [self.me]
-                    self.assign = await kv_read(self.kv_assign)
+                    if self.kv_assign is not None:
+                        self.assign = await kv_read(self.kv_assign)
                     if self.kv_routing is not None:  # else what PUT /routing set stays
                         self._take_routing((await kv_read(self.kv_routing)).get(ROUTING_KEY))
                 except Exception:

@@ -160,7 +160,7 @@ async def test_auto_stream_gets_empty_detections_where_no_model_covers_the_scale
     assert det.svc.active_model("s1") == "near@1"
     env = _env(3)
     assert det.svc.resolve("s1", env, 1.0) == "none"
-    (out,) = det.svc.process("none", [("s1", env, b"", 1.0)])
+    (out,) = det.svc.process("none", [det.Frame("s1", env, b"", 1.0)])
     assert out.data["model"] == "none" and out.data["dets"] == [] and out.data["tel"]["laser_range_m"]
     assert det.svc.diag.snapshot().streams["s1"].skipped == 1
     assert det.svc.resolve("s1", _env(30), 2.0) == "near@1"

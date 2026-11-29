@@ -1,4 +1,4 @@
-"""Model package: models/<name>/{model.onnx, model.yaml, tracker.yaml}, with its own preprocessing."""
+"""A model package, models/<name>/{model.onnx, model.yaml, tracker.yaml}, and running it on images."""
 
 from __future__ import annotations
 
@@ -6,9 +6,13 @@ import logging
 import types
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 import yaml
+
+if TYPE_CHECKING:
+    from onnxruntime import InferenceSession
 
 log = logging.getLogger("detector.package")
 
@@ -27,11 +31,11 @@ class ModelPackage:
     nms_iou: float
     enhance: bool
     tracker_args: types.SimpleNamespace
-    max_size_m: dict = field(default_factory=dict)  # group -> longest box side on the ground [m]
+    max_size_m: dict = field(default_factory=dict)  # group -> longest box side on the ground, m
     auto_imgsz: dict = field(default_factory=dict)  # {max, object_m, min_px}: input size from the range
     scale: dict = field(default_factory=dict)  # {object_m, min_px, max_px}: scales the auto model choice may use it at
     meta: dict = field(repr=False, default_factory=dict)
-    _session: object = field(default=None, repr=False)
+    _session: InferenceSession | None = field(default=None, repr=False)
 
     @property
     def id(self) -> str:
@@ -39,6 +43,7 @@ class ModelPackage:
 
     @classmethod
     def load(cls, root: str | Path) -> ModelPackage:
+        """Reads the package in the folder root (the model itself loads on first use)."""
         root = Path(root)
         m = yaml.safe_load((root / "model.yaml").read_text())
         classes = list(m["classes"])
@@ -73,10 +78,11 @@ class ModelPackage:
 
     @property
     def max_m(self) -> np.ndarray:
-        """Per class: longest box side on the ground its group can fill, inf without a limit."""
+        """Returns, per class, the longest box side on the ground its group can fill (inf without a limit)."""
         return np.array([float(self.max_size_m.get(g, np.inf)) for g in self.group_of])
 
-    def session(self):
+    def session(self) -> InferenceSession:
+        """Returns the ONNX Runtime session, loading the model on first use: on CUDA when there is one, else the CPU."""
         if self._session is None:
             import onnxruntime as ort
 
@@ -96,6 +102,7 @@ class ModelPackage:
         return self._session
 
     def info(self) -> dict:
+        """Returns the package as GET /models lists it."""
         return {
             "id": self.id,
             "name": self.name,
@@ -114,8 +121,8 @@ class ModelPackage:
 
 
 def find_packages(models_dir: Path, tried: set[Path] | None = None) -> dict[str, ModelPackage]:
-    """The packages in models_dir. With `tried`, folders in it are passed over and every folder tried (loaded or
-    bad) is added to it: a rescan loads only new folders and logs a bad one once."""
+    """Returns the packages in models_dir by id. With `tried`, folders in it are passed over and every folder tried
+    (loaded or bad) is added to it: a rescan loads only new folders and logs a bad one once."""
     out = {}
     for d in sorted(models_dir.iterdir() if models_dir.exists() else []):
         if d.name.startswith(".") or (tried is not None and d in tried):  # .upload-*: a zip still being unpacked
@@ -131,8 +138,9 @@ def find_packages(models_dir: Path, tried: set[Path] | None = None) -> dict[str,
     return out
 
 
-def letterbox(img: np.ndarray, size: int, stride: int = 32):
-    """Aspect-preserving resize + grey padding to a multiple of stride, exactly as Ultralytics does."""
+def letterbox(img: np.ndarray, size: int, stride: int = 32) -> tuple[np.ndarray, float, int, int]:
+    """Resizes img to fit size keeping its aspect, then pads it with grey to a multiple of stride, as Ultralytics
+    does. Returns (the image, the scale, the left and top padding)."""
     import cv2
 
     h, w = img.shape[:2]
@@ -147,9 +155,10 @@ def letterbox(img: np.ndarray, size: int, stride: int = 32):
     return out, r, left, top
 
 
-def nms(b: np.ndarray, s: np.ndarray, thr: float) -> list[int]:
+def nms(b: np.ndarray, scores: np.ndarray, iou_max: float) -> list[int]:
+    """Non-maximum suppression of boxes b (n, 4). Returns the indices kept, best score first."""
     area = (b[:, 2] - b[:, 0]) * (b[:, 3] - b[:, 1])
-    order, keep = s.argsort()[::-1], []
+    order, keep = scores.argsort()[::-1], []
     while order.size:
         i, rest = order[0], order[1:]
         keep.append(int(i))
@@ -159,20 +168,20 @@ def nms(b: np.ndarray, s: np.ndarray, thr: float) -> list[int]:
         yy2 = np.minimum(b[i, 3], b[rest, 3])
         inter = np.clip(xx2 - xx1, 0, None) * np.clip(yy2 - yy1, 0, None)
         iou = inter / (area[i] + area[rest] - inter + 1e-9)
-        order = rest[iou <= thr]
+        order = rest[iou <= iou_max]
     return keep
 
 
 def detect_batch(
     pkg: ModelPackage, images_bgr: list[np.ndarray], conf: float, max_det: int = 300, imgsz: int | None = None
-):
-    """BGR images of one size, at model input imgsz (default the package's) -> per image (xyxy (n,4) in image
-    pixels, conf (n,), cls (n,))."""
+) -> list[tuple[np.ndarray, np.ndarray, np.ndarray]]:
+    """Runs the model on BGR images of one size at input size imgsz (default the package's). Returns per image
+    (xyxy (n, 4) in the image's pixels, conf (n,), class index (n,)), boxes under conf left out."""
     if not images_bgr:
         return []
     size = imgsz or pkg.imgsz
     boxes = []
-    xs, geo = [], []
+    xs, placements = [], []
     for img in images_bgr:
         if pkg.enhance:
             from PIL import Image
@@ -182,11 +191,11 @@ def detect_batch(
             img = np.asarray(enhance(Image.fromarray(img[:, :, ::-1])))[:, :, ::-1]
         x, r, left, top = letterbox(img, size)
         xs.append(x[:, :, ::-1].transpose(2, 0, 1))
-        geo.append((r, left, top, img.shape[1], img.shape[0]))
+        placements.append((r, left, top, img.shape[1], img.shape[0]))
     batch = np.ascontiguousarray(np.stack(xs), dtype=np.float32) / 255.0
     sess = pkg.session()
-    out = sess.run(None, {sess.get_inputs()[0].name: batch})[0]  # (B, 4 + nc, anchors)
-    for k, (r, left, top, w, h) in enumerate(geo):
+    out = np.asarray(sess.run(None, {sess.get_inputs()[0].name: batch})[0])  # (B, 4 + classes, anchors)
+    for k, (r, left, top, w, h) in enumerate(placements):
         p = out[k].T
         scores = p[:, 4:]
         cl, cf = scores.argmax(1), scores.max(1)
@@ -196,7 +205,7 @@ def detect_batch(
             boxes.append((np.zeros((0, 4), np.float32), np.zeros(0, np.float32), np.zeros(0, np.int64)))
             continue
         b = np.stack([p[:, 0] - p[:, 2] / 2, p[:, 1] - p[:, 3] / 2, p[:, 0] + p[:, 2] / 2, p[:, 1] + p[:, 3] / 2], 1)
-        keep = nms(b + cl[:, None] * 4 * size, cf, pkg.nms_iou)[:max_det]
+        keep = nms(b + cl[:, None] * 4 * size, cf, pkg.nms_iou)[:max_det]  # offset per class: NMS within a class
         b, cl, cf = b[keep], cl[keep], cf[keep]
         b[:, [0, 2]] = np.clip((b[:, [0, 2]] - left) / r, 0, w)
         b[:, [1, 3]] = np.clip((b[:, [1, 3]] - top) / r, 0, h)

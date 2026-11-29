@@ -7,11 +7,12 @@ import math
 import xml.etree.ElementTree as ET
 from datetime import UTC, datetime
 
+from blade_common.contracts import Vec2
 from blade_common.geo import to_latlon
 
 
 def points(map_name: str, objects: list[dict], events: list[dict]) -> list[dict]:
-    """One {name, lat, lon, props} per object and event of a world snapshot."""
+    """Returns one {name, lat, lon, props} point per object and event of a world snapshot."""
     out = []
     for o in objects:
         props = {
@@ -48,6 +49,7 @@ def points(map_name: str, objects: list[dict], events: list[dict]) -> list[dict]
 
 
 def geojson(pts: list[dict]) -> dict:
+    """Returns the points as a GeoJSON FeatureCollection."""
     return {
         "type": "FeatureCollection",
         "features": [
@@ -62,6 +64,7 @@ def geojson(pts: list[dict]) -> dict:
 
 
 def kml(pts: list[dict], title: str) -> bytes:
+    """Returns the points as a KML document, each one a Placemark with its props as ExtendedData."""
     root = ET.Element("kml", xmlns="http://www.opengis.net/kml/2.2")
     doc = ET.SubElement(root, "Document")
     ET.SubElement(doc, "name").text = title
@@ -75,7 +78,7 @@ def kml(pts: list[dict], title: str) -> bytes:
     return ET.tostring(root, encoding="utf-8", xml_declaration=True)
 
 
-def _point(map_name: str, name: str, xy, props: dict) -> dict:
+def _point(map_name: str, name: str, xy: Vec2, props: dict) -> dict:
     lat, lon = to_latlon(map_name, *xy)
     return {
         "name": name,

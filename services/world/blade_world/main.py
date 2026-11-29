@@ -12,9 +12,10 @@ import logging
 import time
 from contextlib import asynccontextmanager
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException, Response
+from nats.aio.msg import Msg
 
 from blade_common import ports
 from blade_common.bus import close, connect, decode, forward, now, publish
@@ -38,11 +39,12 @@ clocks: dict[str, WorldClock] = {}
 swept: dict[str, float] = {}  # wid -> world time at the last sweep
 maps: dict[str, str] = {}  # wid -> map
 ended: set[str] = set()  # worlds ingest ended: geo still on its way for them is dropped, not a new world
-state: dict = {"nc": None}
+state: dict[str, Any] = {}  # "nc": the NATS connection, set at startup
 diag = Diag("world")
 
 
 def world(wid: str) -> World:
+    """Returns world wid, starting it (and its clock) when it is new."""
     if wid not in worlds:
         worlds[wid] = World(wid, STALE_S, EXPIRE_S, EVENT_TTL_S, EVENT_CLASSES, CONFIRM_N)
         clocks[wid] = WorldClock(time.time(), EXPIRE_S)
@@ -50,7 +52,8 @@ def world(wid: str) -> World:
     return worlds[wid]
 
 
-async def on_world_info(msg) -> None:
+async def on_world_info(msg: Msg) -> None:
+    """Drops a world once ingest has ended it."""
     env, _ = decode(msg)
     wid = env.data["wid"]
     if not env.data.get("ended"):
@@ -64,23 +67,24 @@ async def on_world_info(msg) -> None:
         log.info("world %s ended: dropped with %d objects", wid, len(w.objects))
 
 
-async def on_geo(msg) -> None:
+async def on_geo(msg: Msg) -> None:
+    """Feeds one frame's georef points into its world and publishes what changed."""
     t_in = now()
     env, _ = decode(msg)
-    wid = env.wid
-    if wid in ended:
+    sid, wid = env.sid, env.wid
+    if not sid or not wid or wid in ended:
         return
     w = world(wid)
     maps.setdefault(wid, env.data["map"])
-    t, rewind = clocks[wid].frame(env.sid, env.ts.get("media"), t_in)
+    t, rewind = clocks[wid].frame(sid, env.stamp_s("media"), t_in)
     forgotten = []
     if rewind:  # the replay went back (a seek, a loop): every drone of it did, also ones that send nothing there
         forgotten = w.forget_all()
-        clocks[wid].rejoin_all(env.sid)
-    w.look(env.sid, env.data.get("footprint", []), env.data.get("model"), t)
-    changed, events = w.observe(env.sid, env.data.get("pts", []), t)
+        clocks[wid].rejoin_all(sid)
+    w.look(sid, env.data.get("footprint", []), env.data.get("model"), t)
+    changed, events = w.observe(sid, env.data.get("pts", []), t)
     forgotten += w.take_merged()
-    diag.got(env.sid)
+    diag.got(sid)
     if changed or forgotten:
         data = WorldObjectsData(
             objects=[o.model() for o in changed],
@@ -91,13 +95,14 @@ async def on_geo(msg) -> None:
         )
         out = forward(env, data.model_dump(exclude_none=True), "world", t_in)
         await publish(state["nc"], f"world.{wid}.objects", out)
-        diag.sent(env.sid, latency_s=now() - env.ts.get("capture", now()))
+        diag.sent(sid, latency_s=now() - (env.stamp_s("capture") or now()))
     if events:
         data = WorldEventsData.model_validate({"events": events}).model_dump()
         await publish(state["nc"], f"world.{wid}.events", forward(env, data, "world", t_in))
 
 
 async def sweep_once(wall: float) -> None:
+    """Ages every world to its clock's time and publishes what went stale, hidden or expired."""
     for wid, w in list(worlds.items()):
         t = clocks[wid].tick(wall)
         changed, expired = w.sweep(t)
@@ -111,6 +116,7 @@ async def sweep_once(wall: float) -> None:
 
 
 async def sweeper() -> None:
+    """Sweeps every world once a second, forever."""
     while True:
         await asyncio.sleep(1.0)
         await sweep_once(time.time())
@@ -146,6 +152,7 @@ async def list_worlds():
 
 @app.get("/worlds/{wid}/snapshot")
 async def snapshot(wid: str):
+    """Returns everything the world shows now: its objects, events, map and clock."""
     w = worlds.get(wid)
     objs = [o.model().model_dump(exclude_none=True) for o in w.published()] if w else []
     events = [{k: v for k, v in e.items() if k != "seen"} for e in w.events.values()] if w else []
@@ -160,7 +167,7 @@ async def snapshot(wid: str):
 
 @app.get("/worlds/{wid}/export")
 async def export(wid: str, format: Literal["geojson", "kml"] = "geojson"):
-    """The world's objects and events now, as a GeoJSON or KML file."""
+    """Returns the world's objects and events now as a GeoJSON or KML file."""
     if wid not in worlds:
         raise HTTPException(404, f"{wid} not found")
     snap = await snapshot(wid)
@@ -176,7 +183,8 @@ async def export(wid: str, format: Literal["geojson", "kml"] = "geojson"):
 
 
 @app.get("/worlds/{wid}/objects/{oid}")
-async def obj(wid: str, oid: str):
+async def object_detail(wid: str, oid: str):
+    """Returns one object with its track history."""
     w = worlds.get(wid)
     o = w.objects.get(oid) if w else None
     if o is None or not o.confirmed:
