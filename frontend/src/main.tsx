@@ -6,7 +6,6 @@ import "leaflet/dist/leaflet.css";
 import { App } from "./App";
 import "./index.css";
 
-// Shows a render error instead of a blank page. Reloading comes back to what was watched (the address keeps it).
 class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
   state = { error: null as Error | null };
 

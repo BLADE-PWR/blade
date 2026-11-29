@@ -1,4 +1,3 @@
-// The alert, object and timeline lists (tabs in view 1, the alert list in view 2).
 import { colorOf, nameOf, SEVERITY_COLORS } from "./classes";
 import type { Alert, Vec2, WorldEvent, WorldObject } from "./contracts";
 import { ago, clock } from "./format";
@@ -77,7 +76,7 @@ export function ObjectList({ objects, selected, onSelect, now }: ObjectProps) {
               </strong>
               <span className="muted">
                 {seenAs(o)}, last seen {ago(o.last, now)}
-                {o.sigma_m !== null && `, ± ${o.sigma_m.toFixed(1)} m`}
+                {o.sigma_m != null && `, ± ${o.sigma_m.toFixed(1)} m`}
               </span>
             </span>
           </button>
@@ -102,7 +101,6 @@ type TimelineProps = {
   name: (sid: string) => string;
 };
 
-/** Events and alerts (raised and cleared) in one list, newest first. */
 export function Timeline({ events, alerts, onPick, now, name }: TimelineProps) {
   const entries: Entry[] = [
     ...events.map((e) => ({
@@ -122,7 +120,7 @@ export function Timeline({ events, alerts, onPick, now, name }: TimelineProps) {
       detail: a.state === "active" ? "alert raised" : "alert cleared",
     })),
   ]
-    .filter((x) => x.t <= now) // after a replay jump back: what has not happened yet
+    .filter((x) => x.t <= now) // after a jump back
     .sort((a, b) => b.t - a.t);
   if (entries.length === 0) return <p className="muted hint">Nothing has happened yet.</p>;
   return (
@@ -130,7 +128,7 @@ export function Timeline({ events, alerts, onPick, now, name }: TimelineProps) {
       {entries.map((x) => (
         <li key={x.key}>
           <button className={x.alert?.state === "cleared" ? "row stale" : "row"} onClick={() => x.xy && onPick(x.xy)}>
-            {x.alert ? <SeverityIcon severity={x.alert.severity} /> : <EventDot kind={x.kind!} />}
+            {x.alert ? <SeverityIcon severity={x.alert.severity} /> : <EventDot kind={x.kind ?? ""} />}
             <span className="row-text">
               <strong>{x.title}</strong>
               <span className="muted">

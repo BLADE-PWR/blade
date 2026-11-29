@@ -35,13 +35,20 @@
           "type": "string"
         },
         "severity": {
-          "description": "info | notice | warning",
+          "enum": [
+            "info",
+            "notice",
+            "warning"
+          ],
           "title": "Severity",
           "type": "string"
         },
         "state": {
           "default": "active",
-          "description": "active | cleared",
+          "enum": [
+            "active",
+            "cleared"
+          ],
           "title": "State",
           "type": "string"
         },
@@ -82,7 +89,9 @@
         "severity",
         "title",
         "explanation",
-        "t"
+        "objects",
+        "t",
+        "state"
       ],
       "title": "Alert",
       "type": "object"

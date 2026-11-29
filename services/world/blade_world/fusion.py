@@ -19,6 +19,7 @@ from __future__ import annotations
 import itertools
 import math
 from collections import Counter, deque
+from typing import Literal
 
 import numpy as np
 
@@ -75,7 +76,7 @@ class FusedObject:
         self.poses: deque[str] = deque(maxlen=15)
         self.recent_grps: deque[str] = deque(maxlen=30)  # the most common one is the object's group
         self.history: deque[tuple[float, float, float]] = deque(maxlen=600)  # (t, x, y)
-        self.state = "active"
+        self.state: Literal["active", "stale"] = "active"
         self.hidden = False
         self.looked: float | None = None  # since when a working camera watches its spot while it is stale
         self.confirmed = False

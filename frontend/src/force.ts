@@ -1,4 +1,3 @@
-// Where forces are concentrated: how much each class counts (the operator sets it), the strength of a group.
 import type { Cluster, Vec2 } from "./contracts";
 
 export type Weights = Record<string, number>;
@@ -14,21 +13,16 @@ export function loadWeights(): Weights {
     if (saved && Object.values(saved).every((w) => Number.isFinite(w) && w >= 0 && w <= MAX_WEIGHT)) {
       return { ...DEFAULT_WEIGHTS, ...saved };
     }
-  } catch {
-    // no storage, or not ours: the defaults do
-  }
+  } catch {}
   return DEFAULT_WEIGHTS;
 }
 
 export function saveWeights(w: Weights): void {
   try {
     localStorage.setItem(KEY, JSON.stringify(w));
-  } catch {
-    // kept for this tab only
-  }
+  } catch {}
 }
 
-// Is the point inside the polygon (ray casting)?
 export function inside(poly: Vec2[], [x, y]: Vec2): boolean {
   let result = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {

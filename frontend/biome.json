@@ -4,7 +4,7 @@
     "enabled": false
   },
   "files": {
-    "includes": ["src/**", "vite.config.ts", "*.json", "!package-lock.json"]
+    "includes": ["src/**", "vite.config.ts", "*.json", "!package-lock.json", "!src/contracts.gen.ts"]
   },
   "formatter": {
     "enabled": true,
@@ -17,7 +17,11 @@
     "rules": {
       "preset": "recommended",
       "a11y": {
-        "useButtonType": "off"
+        "useButtonType": "off",
+        "useSemanticElements": "off"
+      },
+      "style": {
+        "noNonNullAssertion": "off"
       }
     }
   },

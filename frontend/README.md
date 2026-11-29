@@ -66,6 +66,7 @@ GATEWAY_URL=http://<server-ip>:8000 npm run dev
 |---|---|
 | `npm run dev` | Dev server with the gateway proxy |
 | `npm run typecheck` | TypeScript check only |
+| `npm run contracts` | Writes `src/contracts.gen.ts` from `contracts/*.schema.json`; run it after `uv run python -m blade_common.contracts` |
 | `npm run lint` | Biome lint |
 | `npm run format` | Format every file with Biome |
 | `npm run check` | Biome lint and format check (what `tools/check.py` runs) |
@@ -77,11 +78,13 @@ GATEWAY_URL=http://<server-ip>:8000 npm run dev
 | File | What it is |
 |---|---|
 | `src/gateway.ts` | WebSocket client: JSON messages and `ZPIF` video previews (`b"ZPIF"` + uint32 BE header length + header JSON + JPEG); small REST helpers, including starting a replay session for a recording |
-| `src/contracts.ts` | Types of the message payloads the UI reads, copied by hand from `libs/common/blade_common/contracts.py` |
+| `src/contracts.gen.ts` | Types of every bus message, generated from the schemas (`npm run contracts`): do not edit |
+| `src/contracts.ts` | Re-exports them, plus the gateway's and sessions' REST answers, written by hand |
 | `src/situation.ts` | The live picture of one connection (drones, diag, and per world its objects, events, true positions, alerts and clock), updated by each message. A mission flown on two maps is two worlds: the map and the lists show the chosen drone's world, the alert list every world's (picking one of another world switches to a drone there), and a name flown on both maps gets the map added, e.g. `uav1 (stratis)` |
 | `src/App.tsx` | Picker (a mission to watch live, replay sessions, recordings: Replay starts a replay session), the connection (redrawn at most once per screen frame) and the top bar |
 | `src/Operator.tsx` | View 1: one drone; also the object details (crop from the latest box of its track) |
 | `src/Command.tsx` | View 2: every drone in view; map on the main panel (drone list, alerts, state) or video (drone previews, the chosen drone, small map, state per service, settings) |
+| `src/Settings.tsx` | The settings panel of View 2: map background, alert rules, the models "auto" chooses from, the drone's model |
 | `src/Video.tsx` | One drone's video preview with the boxes of the same frame and the mark at the centre of the frame |
 | `src/MapView.tsx` | The map: orthophoto tiles in Arma metres (Leaflet `CRS.Simple`), APP-6 symbols (milsymbol) stacked when close, drones, camera footprints, motion, uncertainty, events, true positions |
 | `src/Replay.tsx` | The replay bar: the mission (switch to another recording), position, pause, next frame, 10 s jumps, speed; drives every replay of the session together |

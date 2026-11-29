@@ -1,4 +1,3 @@
-// The map in Arma metres (CRS.Simple, lat = y, lng = x): orthophoto tiles, APP-6 symbols, drones and motion.
 import L from "leaflet";
 import ms, { type Symbol as MilSymbol } from "milsymbol";
 import { useEffect, useRef, useState } from "react";
@@ -28,8 +27,8 @@ const SYMBOL_PX = 20;
 const STACK_PX = 24; // closer symbols are drawn as one
 const ARROW_S = 10; // s
 const CONE_K = 2; // sigmas
-const HORIZON_S = 30; // s, the selected object shows every horizon
-const UNCERTAIN_M = 15; // m, like the uncertain_position rule
+const HORIZON_S = 30; // s
+const UNCERTAIN_M = 15; // m
 const ALERT_RING_PX = 16;
 const STACK_ORDER = ["tank", "military_vehicle", "soldier"];
 const CIRCLE_POINTS = 24;
@@ -39,10 +38,10 @@ const HEAT_MIN_PX = 8;
 const HEAT_COLOR = "255, 110, 0";
 const GROUP_COLOR = "#ffd166";
 const CLICK_PX = 5; // a press and release this close are a click
-const STILL_MS = 1; // m/s, like the world model: slower is standing still
-const UNSEEN_LINK_M = 30; // unseen objects this close, directly or through others, share one badge
-const UNSEEN_MIN = 2; // a single unseen object has only its faded symbol
-const FORGET_S = 600; // the world's EXPIRE_S: an unseen object is removed then, so its confidence reaches 0 there
+const STILL_MS = 1; // m/s
+const UNSEEN_LINK_M = 30; // m
+const UNSEEN_MIN = 2;
+const FORGET_S = 600; // the world's EXPIRE_S
 const SIDC: Record<string, string> = {
   soldier: "SHGPUCI--------",
   tank: "SHGPUCA--------",
@@ -64,7 +63,7 @@ const LAYER_NAMES: [keyof Layers, string][] = [
   ["uncertainty", "Uncertainty"],
   ["groups", "Force groups"],
   ["truth", "True positions"],
-  ["density", "Density of forces"], // last: its weight sliders open right under it
+  ["density", "Density of forces"],
 ];
 
 type Meta = { extent: [number, number, number, number] };
@@ -127,7 +126,7 @@ function droneIcon(name: string, focus: boolean): L.DivIcon {
   return L.divIcon({
     className: `sym drone${focus ? " focus" : ""}`,
     iconSize: [SYMBOL_PX * 1.5, SYMBOL_PX * 1.5],
-    html: symbolSvg(DRONE_SIDC) + `<span class="sym-label">${name}</span>`,
+    html: `${symbolSvg(DRONE_SIDC)}<span class="sym-label">${name}</span>`,
   });
 }
 
@@ -179,7 +178,7 @@ function circle(xy: Vec2, r: number): Vec2[] {
 }
 
 function drawMotion(group: L.LayerGroup, o: WorldObject, selected: boolean, now: number): void {
-  // pred is not republished while stale: hide the horizons already passed
+  // pred is not republished while stale
   const preds = (o.pred ?? []).filter((p) => o.last + p.dt_s > now && (selected || p.dt_s <= HORIZON_S));
   if (!o.vel || preds.length === 0) return;
   const color = colorOf(o.grp);
@@ -242,7 +241,7 @@ function drawObjects(
   for (const o of objects) {
     const sel = o.oid === selected;
     if (layers.motion) drawMotion(group, o, sel, now);
-    if (layers.uncertainty && o.sigma_m !== null && (sel || o.sigma_m >= UNCERTAIN_M)) {
+    if (layers.uncertainty && o.sigma_m != null && (sel || o.sigma_m >= UNCERTAIN_M)) {
       L.circle(ll(o.xy), {
         radius: CONE_K * o.sigma_m,
         color: "#ffffff",
@@ -254,7 +253,6 @@ function drawObjects(
   }
 }
 
-// The density of forces: a soft spot per object, as strong as its class weight; overlapping spots add up
 class HeatLayer extends L.Layer {
   private canvas = L.DomUtil.create("canvas", "heat") as HTMLCanvasElement;
   private spots: { xy: Vec2; w: number }[] = [];
@@ -319,7 +317,7 @@ function drawClusters(group: L.LayerGroup, clusters: Cluster[], weights: Weights
       dashArray: "6 4",
       fillOpacity: 0.06 + 0.3 * (strength(c, weights) / top),
       interactive: false,
-    }); // the map takes the click
+    });
     poly.addTo(group);
     if (c.vel && Math.hypot(...c.vel) >= STILL_MS) {
       const tip: Vec2 = [c.centre[0] + c.vel[0] * ARROW_S, c.centre[1] + c.vel[1] * ARROW_S];
@@ -336,14 +334,12 @@ function drawClusters(group: L.LayerGroup, clusters: Cluster[], weights: Weights
   }
 }
 
-/** Objects close together, directly or through others. */
 function nearGroups(objects: WorldObject[]): WorldObject[][] {
   const left = [...objects];
   const out: WorldObject[][] = [];
   while (left.length) {
     const g = [left.pop()!];
     for (let i = 0; i < g.length; i++) {
-      // single linkage: each one taken in looks for its own neighbours
       for (let j = left.length - 1; j >= 0; j--) {
         if (Math.hypot(left[j].xy[0] - g[i].xy[0], left[j].xy[1] - g[i].xy[1]) <= UNSEEN_LINK_M) {
           g.push(...left.splice(j, 1));
@@ -355,9 +351,7 @@ function nearGroups(objects: WorldObject[]): WorldObject[][] {
   return out;
 }
 
-/** "~6 hidden, 70%" (looked for, not found: e.g. a squad that went into a building) or "~6 out of view, 70%"
- * (no working camera looked): the count of unseen objects close together and how sure it still is, falling from
- * 100% when they were last seen to 0% when the world forgets them; the badge fades with it. */
+// "~6 hidden, 70%": the confidence reaches 0 when the world forgets them
 function drawUnseen(group: L.LayerGroup, objects: WorldObject[], now: number): void {
   const unseen = objects.filter((o) => o.state === "stale");
   const groups = [
@@ -384,7 +378,7 @@ function drawTruth(group: L.LayerGroup, w: WorldView): void {
   for (const t of w.truth) {
     const match = t.oid ? w.objects.get(t.oid) : undefined;
     if (match) L.polyline([ll(t.xy), ll(match.xy)], { color: "#ffffff", weight: 1, dashArray: "3 3" }).addTo(group);
-    const html = t.err_m === undefined ? "" : `<span class="sym-label">${t.err_m.toFixed(0)} m</span>`;
+    const html = t.err_m == null ? "" : `<span class="sym-label">${t.err_m.toFixed(0)} m</span>`;
     const className = t.in_view === false ? "truth unseen" : "truth";
     L.marker(ll(t.xy), { interactive: false, icon: L.divIcon({ className, iconSize: [14, 14], html }) }).addTo(group);
   }
@@ -401,7 +395,7 @@ function drawEvents(group: L.LayerGroup, w: WorldView, filter: Filter, now: numb
 }
 
 function drawAlert(group: L.LayerGroup, w: WorldView, a: ShownAlert): void {
-  if (a.wid !== w.wid) return; // on another map
+  if (a.wid !== w.wid) return;
   const color = SEVERITY_COLORS[a.severity];
   const known = a.objects.map((oid) => w.objects.get(oid)?.xy).filter((xy): xy is Vec2 => xy !== undefined);
   const rings = known.length ? known : a.xy ? [a.xy] : [];
@@ -412,7 +406,7 @@ function drawAlert(group: L.LayerGroup, w: WorldView, a: ShownAlert): void {
 
 type Markers = Map<string, { marker: L.Marker; key: string }>;
 
-// markers are moved, not redrawn, so a click is not lost
+// moved, not redrawn, so a click is not lost
 function syncMarkers(
   map: L.Map,
   markers: Markers,
@@ -462,7 +456,6 @@ type Props = {
   layer?: Background;
 };
 
-// How much each class counts in the strength of a group and in the density of forces
 function WeightPicker({ weights, onWeights }: { weights: Weights; onWeights: (w: Weights) => void }) {
   return (
     <div className="weights" role="group" aria-label="Class weights">
@@ -539,22 +532,21 @@ export function MapView(props: Props) {
     density: false,
   });
   const [pickedGroup, setPickedGroup] = useState<string | null>(null);
-  // the layers are redrawn all the time and lose clicks, so a group is found by where the press ends
+  // layers are redrawn all the time and lose clicks
   const shownGroups = useRef<Cluster[]>([]);
   const [weights, setWeights] = useState<Weights>(loadWeights);
   const changeWeights = (w: Weights) => {
     setWeights(w);
     saveWeights(w);
   };
-  const [menu, setMenu] = useState<"layers" | "export" | null>(null); // the open list of the buttons on the map
+  const [menu, setMenu] = useState<"layers" | "export" | null>(null);
   const toolsBox = useRef<HTMLDivElement>(null);
   const toggle = (m: "layers" | "export") => setMenu(menu === m ? null : m);
   const [error, setError] = useState<string | null>(null);
-  const [centredOn, setCentredOn] = useState<string | undefined>(); // the map the view was last centred on
+  const [centredOn, setCentredOn] = useState<string | undefined>();
   const [, setMoved] = useState(0);
 
   useEffect(() => {
-    // the open list closes on a click anywhere else (the map too)
     if (!menu) return;
     const away = (e: PointerEvent) => {
       if (!toolsBox.current?.contains(e.target as Node)) setMenu(null);
@@ -562,8 +554,8 @@ export function MapView(props: Props) {
     addEventListener("pointerdown", away);
     return () => removeEventListener("pointerdown", away);
   }, [menu]);
-  const world = shownWorld(sit, focus); // the focused drone's: one map, and only its objects
-  const mapId = world.map ?? undefined; // none until a world has reported
+  const world = shownWorld(sit, focus);
+  const mapId = world.map ?? undefined;
 
   useEffect(() => {
     const m = L.map(box.current!, {
@@ -658,7 +650,7 @@ export function MapView(props: Props) {
   }, [map, centred, centre]);
 
   const objects = [...world.objects.values()].filter((o) => visible(o, filter));
-  const shown = new Set(objects.map((o) => o.oid)); // a group of classes the filter hides is hidden too
+  const shown = new Set(objects.map((o) => o.oid));
   const clusters = world.clusters.filter((c) => c.objects.some((oid) => shown.has(oid)));
 
   useEffect(() => {

@@ -1,5 +1,3 @@
-// Names and colours of object groups and event kinds.
-
 export const GROUPS = ["soldier", "tank", "military_vehicle"] as const;
 export const EVENT_KINDS = ["explosion", "tank_fire"] as const;
 

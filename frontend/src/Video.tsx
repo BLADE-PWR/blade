@@ -1,4 +1,3 @@
-// One drone's video preview with the detector's boxes and, optionally, the mark at the centre of the frame.
 import { colorOf, nameOf } from "./classes";
 import type { GeoData, WorldObject } from "./contracts";
 import { boxVisible, type Drone, type Filter, type Preview } from "./situation";
@@ -15,13 +14,13 @@ function centreLabel(geo: GeoData): string | null {
   if (!geo.centre) return null;
   const [cx, cy, cz] = geo.camera;
   const range = Math.hypot(geo.centre[0] - cx, geo.centre[1] - cy, geo.centre[2] - cz);
-  const gsd = geo.gsd_m === null ? "" : `, ${geo.gsd_m.toFixed(2)} m/px`;
+  const gsd = geo.gsd_m == null ? "" : `, ${geo.gsd_m.toFixed(2)} m/px`;
   return `Frame centre: ${range.toFixed(0)} m${gsd}`;
 }
 
 type Props = {
   sid: string;
-  name?: string; // what to call the drone; its sid by default
+  name?: string;
   shown: { preview: Preview | null; dets: Drone["dets"] };
   geo?: GeoData | null;
   objects: Map<string, WorldObject>;
@@ -59,11 +58,12 @@ export function Video({
       {dets?.dets
         .filter((d) => !filter || boxVisible(d, filter))
         .map((d, i) => {
-          const oid = d.tid === null ? undefined : oids.get(`${sid}:${d.tid}`);
+          const oid = d.tid == null ? undefined : oids.get(`${sid}:${d.tid}`);
           const [x0, y0, x1, y1] = d.box;
           const color = oid && oid === selected ? "#ffffff" : colorOf(d.grp);
           return (
             <div
+              // biome-ignore lint/suspicious/noArrayIndexKey: the boxes are drawn anew every frame, nothing to keep
               key={i}
               className="box"
               style={{

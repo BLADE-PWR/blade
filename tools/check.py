@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""Runs every check of the repo and prints which passed: lint, formatting, types, tests and the frontend build.
-The committed JSON schemas are checked by the tests (test_committed_schemas_match_models)."""
+"""Runs every check of the repo and prints which passed."""
 
 from __future__ import annotations
 
@@ -20,6 +19,7 @@ CHECKS: list[tuple[str, list[str], Path]] = [
     ("ruff format", ["uv", "run", "ruff", "format", "--check", "."], ROOT),
     ("pyright", ["uv", "run", "pyright"], ROOT),
     ("pytest", ["uv", "run", "pytest", "-q"], ROOT),
+    ("frontend contracts", [NPM, "run", "contracts", "--", "--check"], FRONTEND),
     ("frontend types", [NPM, "run", "typecheck"], FRONTEND),
     ("biome (lint + format)", [NPX, "biome", "check"], FRONTEND),
     ("frontend build", [NPM, "run", "build"], FRONTEND),

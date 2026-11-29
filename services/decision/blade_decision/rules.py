@@ -7,7 +7,7 @@ import math
 from collections import deque
 from dataclasses import dataclass, field
 
-from blade_common.contracts import Vec2
+from blade_common.contracts import Severity, Vec2
 from blade_common.util import inside, near_groups
 
 from .clusters import mean_vel
@@ -36,7 +36,7 @@ RECENT_S = 3.0  # the group's motion "now" is its mean over this long
 class Cue:
     key: str
     rule: str
-    severity: str
+    severity: Severity
     title: str
     explanation: str
     objects: list[str] = field(default_factory=list)

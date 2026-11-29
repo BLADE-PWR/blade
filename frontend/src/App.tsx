@@ -1,4 +1,3 @@
-// The live connection and the top bar shared by both views: Live with a mission dropdown, Replay with a recording one.
 import { useEffect, useState } from "react";
 
 import { Command } from "./Command";
@@ -24,7 +23,6 @@ const MISSIONS_POLL_MS = 3000;
 export type View = "operator" | "command";
 export type MainPanel = "video" | "map";
 
-/** What the address says is watched (#mission=, #session=, #replay), so a reload comes back to it; else Live. */
 function fromAddress(): Target {
   const h = new URLSearchParams(location.hash.slice(1));
   const mission = h.get("mission");
@@ -40,7 +38,6 @@ function toAddress(t: Target): string {
   return t.choose === "replay" ? "#replay" : "";
 }
 
-/** A choice this browser remembers (the view, the main panel), or fallback if none or storage is blocked. */
 function remembered<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
   try {
     const v = localStorage.getItem(key);
@@ -54,20 +51,19 @@ function remember(key: string, value: string): void {
   try {
     localStorage.setItem(key, value);
   } catch {
-    // storage blocked (private window): the choice lasts until the reload
+    // storage blocked (private window)
   }
 }
 
 export function App() {
   const [target, setTarget] = useState<Target>(fromAddress);
-  // kept across missions, recordings and Live / Replay, which each start a new Live
   const [view, setView] = useState<View>(() => remembered("blade.view", ["operator", "command"], "operator"));
   const [main, setMain] = useState<MainPanel>(() => remembered("blade.main", ["video", "map"], "video"));
   useEffect(() => remember("blade.view", view), [view]);
   useEffect(() => remember("blade.main", main), [main]);
   useEffect(() => history.replaceState(null, "", location.pathname + location.search + toAddress(target)), [target]);
   useEffect(() => {
-    // a link pasted into this tab changes only the hash: the browser does not reload, so follow it here
+    // pasting a link only changes the hash, so no reload
     const follow = () => setTarget(fromAddress());
     addEventListener("hashchange", follow);
     return () => removeEventListener("hashchange", follow);
@@ -85,7 +81,6 @@ export function App() {
   );
 }
 
-/** The live missions, refreshed while shown; current: the one watched (also when it is not live, or none yet). */
 function MissionSelect({ current, onPick }: { current: string | null; onPick: (mission: string) => void }) {
   const [missions, setMissions] = useState<LiveMission[]>([]);
 
@@ -136,7 +131,7 @@ function Live({ target, onPick, view, onView: setView, main, onMain: setMain }: 
   const [error, setError] = useState<string | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>({ hidden: new Set(), stale: true });
-  const [replays, setReplays] = useState<Replay[]>([]); // the session's replays, as the replay bar last read them
+  const [replays, setReplays] = useState<Replay[]>([]);
 
   useEffect(() => {
     let frame = 0;
@@ -151,7 +146,6 @@ function Live({ target, onPick, view, onView: setView, main, onMain: setMain }: 
       "choose" in target
         ? () => {}
         : connect(target, {
-            // nothing chosen yet: nothing to watch
             onMessage: (m) => {
               apply(sit, m);
               redraw();
@@ -169,8 +163,7 @@ function Live({ target, onPick, view, onView: setView, main, onMain: setMain }: 
               redraw();
             },
             onClose: (reason, code) => {
-              if (code === 4404)
-                onPick({ choose: "replay" }); // the replay session ended (nobody watched it for a while)
+              if (code === 4404) onPick({ choose: "replay" });
               else setClosed(reason);
             },
           });
@@ -184,7 +177,6 @@ function Live({ target, onPick, view, onView: setView, main, onMain: setMain }: 
   }, [sit, target, onPick]);
 
   const now = Date.now() / 1000;
-  // every drone seen so far, in the order they joined; in a replay not the ones that join only later on its timeline
   const all = [...sit.drones.keys()];
   const notYet = (s: string) =>
     !sit.drones.get(s)?.previews.length &&
@@ -192,7 +184,7 @@ function Live({ target, onPick, view, onView: setView, main, onMain: setMain }: 
   const sids = all.filter((s) => !notYet(s));
   const sid = picked && sids.includes(picked) ? picked : (sids[0] ?? null);
   const drone = sid ? sit.drones.get(sid) : undefined;
-  const replay = "session" in target || ("choose" in target && target.choose === "replay"); // live: a mission
+  const replay = "session" in target || ("choose" in target && target.choose === "replay");
   const startRecording = (rec: Recording) => {
     setError(null);
     startReplay(rec)

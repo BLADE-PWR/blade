@@ -1,4 +1,3 @@
-// Times and recordings as text.
 import type { Recording } from "./contracts";
 
 export const clock = (t: number) => new Date(t * 1000).toLocaleTimeString();

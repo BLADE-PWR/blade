@@ -1,4 +1,3 @@
-// View 1: one drone, with the video or the map on the main panel.
 import { useEffect, useRef, useState } from "react";
 
 import type { MainPanel } from "./App";
@@ -30,7 +29,7 @@ import { Video } from "./Video";
 
 type Tab = "alerts" | "objects" | "timeline" | "summary";
 const TABS: [Tab, string, (s: Situation, w: WorldView) => number | null][] = [
-  ["alerts", "Alerts", (s) => allAlerts(s).length], // every world's: an alert on another map matters too
+  ["alerts", "Alerts", (s) => allAlerts(s).length],
   ["objects", "Objects", (_, w) => w.objects.size],
   ["timeline", "Timeline", (_, w) => w.events.size + w.alertLog.length],
   ["summary", "Summary", () => null],
@@ -56,7 +55,7 @@ export function Operator({ sit, sid, main, onMain, onDrone, filter, onFilter }: 
   const [centre, setCentre] = useState<{ xy: Vec2; at: number } | null>(null);
   const [tab, setTab] = useState<Tab>("alerts");
   const [alertId, setAlertId] = useState<string | null>(null);
-  const world = shownWorld(sit, sid); // the drone's world: its objects, events and clock
+  const world = shownWorld(sit, sid);
   const now = worldNow(sit, world);
   const drone = sid ? sit.drones.get(sid) : undefined;
   const shown = drone ? shownFrame(drone) : { preview: null, dets: null };
@@ -65,7 +64,7 @@ export function Operator({ sit, sid, main, onMain, onDrone, filter, onFilter }: 
   const alert = alerts.find((a) => a.key === alertId) ?? null;
   const pickAlert = (a: ShownAlert) => {
     setAlertId(a.key === alertId ? null : a.key);
-    const other = a.wid !== world.wid ? droneIn(sit, a.wid) : undefined; // on another map: go to that drone
+    const other = a.wid !== world.wid ? droneIn(sit, a.wid) : undefined;
     if (other) onDrone(other);
     setSelected(a.objects[0] ?? null);
     if (a.xy) setCentre({ xy: a.xy, at: Date.now() });
@@ -122,6 +121,7 @@ export function Operator({ sit, sid, main, onMain, onDrone, filter, onFilter }: 
           <section className="panel details" aria-label="Object details">
             {object ? (
               <Details
+                key={object.oid}
                 sit={sit}
                 object={object}
                 onCentre={() => setCentre({ xy: object.xy, at: Date.now() })}
@@ -203,7 +203,7 @@ function BottomBar({ sit, sid, filter, onFilter }: BarProps) {
         <input type="checkbox" checked={filter.stale} onChange={() => onFilter({ ...filter, stale: !filter.stale })} />
         Not seen now
       </label>
-      <div className="diag mono push" aria-label="Stage times">
+      <div className="diag mono push" role="group" aria-label="Stage times">
         {drone &&
           stageTimes(drone).map(([stage, s]) => (
             <span key={stage}>
@@ -220,14 +220,13 @@ function BottomBar({ sit, sid, filter, onFilter }: BarProps) {
   );
 }
 
-// The detector's threshold for this stream: boxes below it reach neither the video nor the map.
 function ConfSlider({ sid }: { sid: string }) {
   const [conf, setConf] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const path = `/api/detector/${encodeURIComponent(sid)}/conf`;
 
   useEffect(() => {
-    let current = true; // a late answer for the previous drone must not overwrite this one
+    let current = true; // ignore a late answer for the previous drone
     setConf(null);
     setError(null);
     getJSON<{ conf: number }>(path)
@@ -287,10 +286,6 @@ function Details({ sit, object: o, onCentre, onVideo }: DetailsProps) {
   const url = crop?.preview.url;
 
   useEffect(() => {
-    canvas.current?.getContext("2d")?.clearRect(0, 0, CROP_PX, CROP_PX);
-  }, [o.oid]);
-
-  useEffect(() => {
     if (!url) return;
     const img = new Image();
     img.onload = () => canvas.current?.getContext("2d")?.drawImage(img, sx, sy, side, side, 0, 0, CROP_PX, CROP_PX);
@@ -325,7 +320,7 @@ function Details({ sit, object: o, onCentre, onVideo }: DetailsProps) {
           </div>
           <div>
             <dt>Uncertainty</dt>
-            <dd className="mono">{o.sigma_m === null ? "none" : `± ${o.sigma_m.toFixed(1)} m (1σ)`}</dd>
+            <dd className="mono">{o.sigma_m == null ? "none" : `± ${o.sigma_m.toFixed(1)} m (1σ)`}</dd>
           </div>
           <div>
             <dt>Box confidence</dt>

@@ -1,6 +1,3 @@
-// The live picture of one gateway connection: the latest of every message type, updated in place as messages arrive.
-// A connection may show several worlds (a mission flown on two maps): each keeps its own objects, events, true
-// positions, alerts and clock, since their ids and coordinates only mean something within that world.
 import type {
   Alert,
   Cluster,
@@ -30,9 +27,9 @@ const ALERT_LOG_KEPT = 100;
 const DETS_FRESH_S = 1; // s
 const MATCH_FRAMES = 2;
 const SILENT_S = 3; // s
-const SEEK_MATCH_S = 2; // a frame this close to a seek's target ends the wait
+const SEEK_MATCH_S = 2;
 const SEEK_GIVE_UP_S = 15;
-const SEEK_STALE_S = 1; // s after a jump during which messages from before it (still on their way) are dropped
+const SEEK_STALE_S = 1; // s
 
 export type Preview = {
   frame: number | null;
@@ -42,13 +39,12 @@ export type Preview = {
   h: number;
   src: [number, number];
   media: number | null;
-}; // a replay frame's time in its recording, s
+};
 
 export type Drone = {
   sid: string;
-  name: string | null; // from its frames (tel.drone)
-  wid: string | null; // its world, from worlds.<wid>, detections and geo
-  // a replay jump: its target in recording time (if known), when (wall s), and whether a frame is expected there
+  name: string | null;
+  wid: string | null;
   seekTo: { media: number | null; at: number; wait: boolean } | null;
   previews: Preview[];
   lastFrameAt: number;
@@ -62,17 +58,17 @@ export type WorldView = {
   wid: string;
   map: string | null;
   clock: number | null; // the world's time, s
-  objects: Map<string, WorldObject>; // oid -> object
+  objects: Map<string, WorldObject>;
   events: Map<string, WorldEvent>;
   truth: TruthMatch[];
-  eval: EvalData | null; // the evaluator's latest numbers against sim truth
-  alerts: Map<string, Alert>; // aid -> active alert
-  alertLog: Alert[]; // each alert when raised (active) and when cleared, oldest first: the timeline
+  eval: EvalData | null;
+  alerts: Map<string, Alert>;
+  alertLog: Alert[];
   clusters: Cluster[];
   info: WorldInfo | null;
 };
 
-export type ShownAlert = Alert & { wid: string; key: string }; // key: unique over all worlds, unlike aid
+export type ShownAlert = Alert & { wid: string; key: string }; // key is unique across worlds, unlike aid
 
 export type Situation = {
   session: Session | null;
@@ -149,8 +145,6 @@ function addEvents(w: WorldView, events: WorldEvent[]): void {
   while (w.events.size > EVENTS_KEPT) w.events.delete(w.events.keys().next().value!);
 }
 
-/** How an object is seen: "active", or unseen and "hidden" (a working camera looked, it was not there; the world
- * decides) or "out of view". */
 export const seenAs = (o: WorldObject) => (o.state === "active" ? "active" : o.hidden ? "hidden" : "out of view");
 
 function addRoute(d: Drone, xy: Vec2): void {
@@ -168,7 +162,6 @@ export function apply(s: Situation, m: Message): void {
     case "world": {
       const info = m.data as WorldInfo;
       if (info.ended) {
-        // ended by ingest (no frame for 10 min, or Stop mission): its drones and objects go
         dropWorld(s, info.wid);
         break;
       }
@@ -176,7 +169,6 @@ export function apply(s: Situation, m: Message): void {
       w.info = info;
       w.map = info.map;
       for (const [sid, name] of Object.entries(info.drones)) {
-        // also drones that send nothing any more
         const d = drone(s, sid);
         d.name ??= name;
         d.wid = info.wid;
@@ -223,7 +215,7 @@ export function apply(s: Situation, m: Message): void {
     case "alerts": {
       const w = world(s, m.wid ?? "");
       for (const a of (m.data as { alerts: Alert[] }).alerts) {
-        const isNew = !w.alerts.has(a.aid); // an alert already active (sent again on reconnect) is logged once
+        const isNew = !w.alerts.has(a.aid); // re-sent on reconnect, logged once
         if (a.state === "active") w.alerts.set(a.aid, a);
         else w.alerts.delete(a.aid);
         if (a.state !== "active" || isNew) w.alertLog.push(a);
@@ -270,21 +262,17 @@ export function addPreview(s: Situation, f: Frame): void {
     src: src ? [src.w, src.h] : [f.header.w, f.header.h],
     media,
   });
-  d.seekTo = null; // not from before a jump: the jump is over
+  d.seekTo = null;
   d.lastFrameAt = Date.now() / 1000;
   while (d.previews.length > PREVIEWS_KEPT) URL.revokeObjectURL(d.previews.shift()!.url);
 }
 
-/** A message from before a replay jump, still on its way: its picture, boxes or position are of another moment. */
 function fromBeforeJump(d: Drone | undefined, media: unknown): boolean {
   const j = d?.seekTo;
   if (!j || j.media === null || typeof media !== "number" || Date.now() / 1000 - j.at > SEEK_STALE_S) return false;
   return Math.abs(media - j.media) >= SEEK_MATCH_S;
 }
 
-/** A replay jumps by deltaS. Every drone's picture, boxes and position are of another moment, so they go; the drones
- * playing there wait for a frame from there (playing: their sids), the others (not joined yet, or gone by then) show
- * nothing until they send. */
 export function seek(s: Situation, sids: string[], deltaS: number, playing: Set<string>): void {
   const now = Date.now() / 1000;
   for (const sid of sids) {
@@ -301,12 +289,10 @@ export function seek(s: Situation, sids: string[], deltaS: number, playing: Set<
 
 export const seeking = (d: Drone | undefined, now: number) => !!d?.seekTo?.wait && now - d.seekTo.at < SEEK_GIVE_UP_S;
 
-/** The drone's world (empty until it is known). */
 export function worldOf(s: Situation, d: Drone | undefined): WorldView {
   return (d?.wid ? s.worlds.get(d.wid) : undefined) ?? emptyWorld(d?.wid ?? "");
 }
 
-/** The world to show: the focused drone's, else the first one that has a map. */
 export function shownWorld(s: Situation, focus: string | null): WorldView {
   const own = focus ? s.drones.get(focus)?.wid : null;
   const w = own ? s.worlds.get(own) : undefined;
@@ -317,7 +303,6 @@ export function shownMap(s: Situation, focus: string | null): string | undefined
   return shownWorld(s, focus).map ?? undefined;
 }
 
-/** A drone of this world, to focus when something of that world is picked (an alert). */
 export function droneIn(s: Situation, wid: string): string | undefined {
   return [...s.drones.values()].find((d) => d.wid === wid)?.sid;
 }
@@ -326,8 +311,6 @@ function baseName(s: Situation, sid: string): string {
   return s.drones.get(sid)?.name ?? sid;
 }
 
-/** What to call a drone: its name (from its frames and its world; a replay's are the recorded ones), else its stream
- * id; with its map when a drone of another world (another map) has the same name. */
 export function droneName(s: Situation, sid: string): string {
   const name = baseName(s, sid);
   const d = s.drones.get(sid);
@@ -336,7 +319,6 @@ export function droneName(s: Situation, sid: string): string {
   return map ? `${name} (${map})` : name;
 }
 
-/** The time to age things by: the world's clock, else the furthest of all worlds', else the wall clock. */
 export function worldNow(s: Situation, w?: WorldView): number {
   if (w?.clock) return w.clock;
   const clocks = [...s.worlds.values()].flatMap((x) => (x.clock ? [x.clock] : []));
@@ -366,7 +348,6 @@ export function transmitting(d: Drone, now: number): boolean {
   return now - d.lastFrameAt < SILENT_S;
 }
 
-/** Every active alert of every world: an operator sees all of them, whichever map is shown. */
 export function allAlerts(s: Situation): ShownAlert[] {
   return [...s.worlds.values()].flatMap((w) =>
     [...w.alerts.values()].map((a) => ({ ...a, wid: w.wid, key: `${w.wid} ${a.aid}` })),
