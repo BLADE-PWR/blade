@@ -1,0 +1,5 @@
+# Commits that only reformatted code: git blame skips them.
+# Locally: git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# style: format the whole repo with ruff format and Biome
+38ba3f8b4cd2b9d31078109eab0874a719bad3ba

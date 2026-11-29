@@ -56,7 +56,9 @@ async def lifespan(app: FastAPI):
         name = meta.parent.name
         packages[name] = await asyncio.to_thread(MapPackage.load, meta.parent)
         t = packages[name].terrain
-        log.info("map %s: %d x %d nodes, %.1f m cells, heights %.1f .. %.1f m", name, t.nx, t.ny, t.d, t.hmin, t.hmax)
+        log.info(
+            "map %s: %d x %d nodes, %.1f m cells, heights %.1f .. %.1f m", name, t.nx, t.ny, t.cell_m, t.hmin, t.hmax
+        )
     state["nc"] = await connect("georef")
     await state["nc"].subscribe("detections.>", cb=on_detections)
     task = asyncio.create_task(diag.run(state["nc"]))

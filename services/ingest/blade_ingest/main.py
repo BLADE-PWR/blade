@@ -10,9 +10,14 @@ import logging
 import socket
 import threading
 import time
+from collections.abc import Coroutine
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
+from nats.aio.client import Client as NATS
+from nats.js.kv import KeyValue
 from starlette.requests import ClientDisconnect
 
 from blade_common import ports
@@ -27,15 +32,16 @@ log = logging.getLogger("ingest")
 
 VIDEO_PORT = env_int("VIDEO_PORT", ports.VIDEO_UDP)
 TRUTH_PORT = env_int("TRUTH_PORT", ports.TRUTH_UDP)
-IDLE_S = env_float("SOURCE_IDLE_S", 3.0)
+SOURCE_IDLE_S = env_float("SOURCE_IDLE_S", 3.0)
 EXPIRE_S = env_float("EXPIRE_S", 600.0)  # a live world without frames this long ends (its objects have all expired)
 REPLAY_GRACE_S = 5.0  # a replay world with no push open this long ends (a drone briefly has none between segments)
 RAW_CHUNK = 64 * 1024
 RAW_FLUSH_S = 0.1
+RAW_MESSAGE_MAX = 512 * 1024  # under NATS's 1 MB message limit
 
 
 def frame_ts(kind: str, tel: dict, t_in: float, t_out: float) -> dict:
-    """-> a frame's stamps: capture (grab time live, arrival in a replay) and, in a replay, its recording time"""
+    """capture is the grab time live, the arrival time in a replay."""
     cap = tel.get("t_capture") if kind == "live" else None
     ts = {"capture": round(cap or t_in, 6), "ingest": [round(t_in, 6), round(t_out, 6)]}
     if kind != "live":  # a recording without times (stills) runs on the arrival, but not as a live stream
@@ -43,24 +49,30 @@ def frame_ts(kind: str, tel: dict, t_in: float, t_out: float) -> dict:
     return ts
 
 
+@dataclass
+class _RawBuffer:
+    data: bytearray
+    since: float  # arrival of its first byte, epoch s
+
+
 class Ingest:
+    nc: NATS  # set at startup
+    loop: asyncio.AbstractEventLoop  # set at startup
+    kv: KeyValue | None = None  # the spawn registry; None without JetStream
+
     def __init__(self):
         self.sources: dict[str, Source] = {}
         self.diag = Diag("ingest")
-        self.nc = None
-        self.kv = None
         self.worlds = Worlds(alive=lambda key: (s := self.sources.get(key)) is not None and not s.done.is_set())
-        self.loop: asyncio.AbstractEventLoop | None = None
-        self._raw: dict[str, list] = {}  # source key -> [bytearray, t_first]
+        self._raw: dict[str, _RawBuffer] = {}  # source key -> live bytes not yet published
         self._raw_lock = threading.Lock()
         self._stop = threading.Event()
 
-    def _spawn(self, coro) -> None:
+    def _schedule(self, coro: Coroutine[Any, Any, Any]) -> None:
+        """For the socket and demux threads."""
         asyncio.run_coroutine_threadsafe(coro, self.loop)
 
     def assign(self, src: Source, tel: dict) -> None:
-        """Give a source its world and stream id from the names in its telemetry; a live one again when they change
-        (the drone went to another map). A replay keeps the ids it was pushed with and is only registered."""
         mission, map_name, asked = tel.get("mission") or "default", tel.get("map") or "unknown", src.name(tel)
         want = (mission, map_name, asked)
         if src.joined == want or (src.kind != "live" and src.joined is not None):
@@ -68,10 +80,11 @@ class Ingest:
         if src.kind == "live":
             if src.sid is not None:  # bytes buffered so far belong to the old stream id
                 self._flush_raw(src, force=True)
-            if src.joined is not None:
+            if src.joined is not None and src.wid and src.sid:
                 self.worlds.leave(src.wid, src.sid)
             j = self.worlds.join_live(mission, map_name, asked, src.key)
         else:
+            assert src.wid and src.sid  # a push brings both
             j = self.worlds.join_replay(src.wid, src.sid, mission, map_name, asked)
         src.joined, src.sid, src.wid, src.drone = want, j.sid, j.world.wid, j.name
         log.info(
@@ -84,14 +97,14 @@ class Ingest:
             map_name,
         )
         if j.changed:
-            self._spawn(self.announce(j.world.info()))
+            self._schedule(self.announce(j.world.info()))
 
     async def announce(self, info: dict) -> None:
         data = WorldInfo.model_validate(info).model_dump()
         await publish(self.nc, f"worlds.{info['wid']}", Envelope(wid=info["wid"], data=data))
 
     async def end_world(self, wid: str, why: str) -> bool:
-        """End a world: services drop it. Its drones still sending start a new one with their next frame."""
+        """Its drones still sending start a new world with their next frame."""
         w = self.worlds.end(wid)
         if w is None:
             return False
@@ -105,31 +118,27 @@ class Ingest:
     async def reap_worlds(self) -> None:
         while True:
             await asyncio.sleep(1.0)
-            pushed = {s.wid for s in list(self.sources.values()) if s.kind == "replay" and not s.done.is_set()}
+            pushed = {
+                s.wid for s in list(self.sources.values()) if s.kind == "replay" and s.wid and not s.done.is_set()
+            }
             for wid in self.worlds.idle(time.time(), EXPIRE_S, pushed, REPLAY_GRACE_S):
                 await self.end_world(wid, "nothing for a while")
 
     def on_frame(self, src: Source, p: Paired) -> None:
         tel = p.tel
         self.assign(src, tel)
-        self.worlds.seen(src.wid, p.t_in)
-        tel.pop("sid", None)  # recordings made before names and ids were split
+        sid, wid = src.sid, src.wid
+        assert sid and wid  # assign() set them
+        self.worlds.seen(wid, p.t_in)
         tel["drone"] = src.drone
         ts = frame_ts(src.kind, tel, p.t_in, p.t_out)
-        env = Envelope(
-            sid=src.sid,
-            frame=tel.get("frame"),
-            wid=src.wid,
-            ts=ts,
-            data=FrameData.model_validate({"tel": tel, "jpeg": {"w": p.jpeg_size[0], "h": p.jpeg_size[1]}}).model_dump(
-                exclude_none=True
-            ),
-        )
-        self.diag.got(src.sid)
-        self.diag.sent(src.sid, latency_s=p.t_out - ts["capture"])
+        data = FrameData.model_validate({"tel": tel, "jpeg": {"w": p.jpeg_size[0], "h": p.jpeg_size[1]}})
+        env = Envelope(sid=sid, frame=tel.get("frame"), wid=wid, ts=ts, data=data.model_dump(exclude_none=True))
+        self.diag.got(sid)
+        self.diag.sent(sid, latency_s=p.t_out - ts["capture"])
         if src.kind == "live" and tel.get("t_capture"):
-            self.diag.clock(src.sid, p.t_in - tel["t_capture"])
-        self._spawn(publish(self.nc, f"frames.{src.sid}", env, p.jpeg))
+            self.diag.arrival_delay(sid, p.t_in - tel["t_capture"])
+        self._schedule(publish(self.nc, f"frames.{sid}", env, p.jpeg))
 
     def on_sid(self, src: Source) -> None:
         log.info("%s is stream %s (%s)", src.key, src.sid, src.kind)
@@ -145,40 +154,35 @@ class Ingest:
         self.sources[key] = src
         return src
 
-    def _raw_add(self, src: Source, data: bytes, t: float) -> None:
+    def _buffer_raw(self, src: Source, data: bytes, t: float) -> None:
         with self._raw_lock:
-            slot = self._raw.setdefault(src.key, [bytearray(), t])
-            if not slot[0]:
-                slot[1] = t
-            slot[0] += data
-            if len(slot[0]) > 8 << 20:  # no sid yet after 8 MB: not a ZPI stream
-                slot[0] = slot[0][-(4 << 20) :]
+            buf = self._raw.setdefault(src.key, _RawBuffer(bytearray(), t))
+            if not buf.data:
+                buf.since = t
+            buf.data += data
+            if len(buf.data) > 8 << 20:  # no sid yet after 8 MB: not a ZPI stream
+                buf.data = buf.data[-(4 << 20) :]
         self._flush_raw(src)
 
     def _flush_raw(self, src: Source, force: bool = False) -> None:
         with self._raw_lock:
-            slot = self._raw.get(src.key)
-            if not slot or not slot[0] or src.sid is None:
+            buf = self._raw.get(src.key)
+            if not buf or not buf.data or src.sid is None:
                 return
-            if not force and len(slot[0]) < RAW_CHUNK and time.time() - slot[1] < RAW_FLUSH_S:
+            if not force and len(buf.data) < RAW_CHUNK and time.time() - buf.since < RAW_FLUSH_S:
                 return
-            data, t = bytes(slot[0]), slot[1]
-            slot[0] = bytearray()
-        for i in range(0, len(data), 512 * 1024):
-            self._spawn(
-                self.nc.publish(
-                    f"raw.{src.sid}",
-                    data[i : i + 512 * 1024],
-                    headers={
-                        "t": f"{t:.6f}",
-                        "src": src.key,
-                        "wid": src.wid or "",
-                        "drone": src.drone or src.sid,
-                        "mission": src.joined[0] if src.joined else "",
-                        "map": src.joined[1] if src.joined else "",
-                    },
-                )
-            )
+            data, t = bytes(buf.data), buf.since
+            buf.data = bytearray()
+        headers = {
+            "t": f"{t:.6f}",
+            "src": src.key,
+            "wid": src.wid or "",
+            "drone": src.drone or src.sid,
+            "mission": src.joined[0] if src.joined else "",
+            "map": src.joined[1] if src.joined else "",
+        }
+        for i in range(0, len(data), RAW_MESSAGE_MAX):
+            self._schedule(self.nc.publish(f"raw.{src.sid}", data[i : i + RAW_MESSAGE_MAX], headers=headers))
 
     def video_udp(self) -> None:
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -199,7 +203,7 @@ class Ingest:
                 src = self.new_source(key, "live")
             if not src.feed(data):
                 self.diag.drop(src.sid or key)  # decoder behind: drop rather than stall the socket
-            self._raw_add(src, data, t)
+            self._buffer_raw(src, data, t)
 
     def video_tcp(self) -> None:
         srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -217,7 +221,7 @@ class Ingest:
                 target=self._tcp_conn, args=(conn, addr), name=f"tcp-{addr[0]}:{addr[1]}", daemon=True
             ).start()
 
-    def _tcp_conn(self, conn: socket.socket, addr) -> None:
+    def _tcp_conn(self, conn: socket.socket, addr: tuple[str, int]) -> None:
         key = f"tcp:{addr[0]}:{addr[1]}"
         conn.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4 << 20)
         conn.settimeout(1.0)
@@ -234,7 +238,7 @@ class Ingest:
                 if src.done.is_set():  # reaped while the uplink paused: a new stream
                     src = self.new_source(key, "live")
                 src.feed(data, block=True)
-                self._raw_add(src, data, time.time())
+                self._buffer_raw(src, data, time.time())
         except OSError as e:
             log.info("%s: %s", key, e)
         finally:
@@ -246,7 +250,7 @@ class Ingest:
     def _reap(self) -> None:
         t = time.time()
         for key, src in list(self.sources.items()):
-            if src.kind == "live" and not src.done.is_set() and t - src.last_seen > IDLE_S:
+            if src.kind == "live" and not src.done.is_set() and t - src.last_seen > SOURCE_IDLE_S:
                 self._flush_raw(src, force=True)
                 src.close()
             self._flush_raw(src)
@@ -266,10 +270,9 @@ class Ingest:
                 msg = json.loads(data)
             except (TimeoutError, ValueError):
                 continue
-            self._spawn(self.publish_truth(msg, addr[0]))
+            self._schedule(self.publish_truth(msg, addr[0]))
 
     async def publish_truth(self, msg: dict, host: str = "") -> None:
-        """An uplink's truth names its drone and mission; a replay's carries the ids it plays under."""
         kind, rec = msg.get("kind"), msg.get("rec") or {}
         if msg.get("drone"):
             ids = self.worlds.truth_ids(msg.get("mission") or "default", msg["drone"], host)
@@ -317,7 +320,7 @@ app = FastAPI(title="blade ingest", lifespan=lifespan)
 
 @app.get("/health")
 async def health():
-    return {"ok": True, "nats": bool(svc.nc and svc.nc.is_connected), "kv": svc.kv is not None}
+    return {"ok": True, "nats": bool(getattr(svc, "nc", None) and svc.nc.is_connected), "kv": svc.kv is not None}
 
 
 @app.get("/streams")
@@ -337,8 +340,7 @@ async def missions():
 
 @app.post("/missions/{mission}/stop")
 async def stop_mission(mission: str):
-    """End every live world of the mission now, instead of after EXPIRE_S: services drop its objects and alerts, and
-    its recordings are closed. Drones still sending start the mission afresh, with new ids."""
+    """Drones still sending start the mission again, with new ids."""
     ended = [
         w["wid"] for w in svc.worlds.of_mission(mission) if await svc.end_world(w["wid"], "stopped by the operator")
     ]
@@ -347,7 +349,6 @@ async def stop_mission(mission: str):
 
 @app.post("/push/{sid}")
 async def push(sid: str, request: Request, wid: str):
-    """Stream an MPEG-TS body in. Backpressure: the body is read only as fast as it is decoded."""
     key = f"push:{sid}"
     old = svc.sources.get(key)
     if old and not old.done.is_set():

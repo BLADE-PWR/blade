@@ -23,7 +23,7 @@ class Bar(NamedTuple):
 
 
 def decode(img: np.ndarray, bar: Bar) -> int | None:
-    """The wrapped frame number in the bar, or None if the sentinels are not there."""
+    """Frame number modulo bar.wrap, or None when there is no bar."""
     x, y, s, nb = bar
     if img.shape[0] < y + s or img.shape[1] < x + bar.width:
         return None
@@ -36,7 +36,6 @@ def decode(img: np.ndarray, bar: Bar) -> int | None:
 
 
 def strip(img: np.ndarray, bar: Bar, margin: int = 2, inplace: bool = False) -> np.ndarray:
-    """Black out the bar (plus a margin)."""
     out = img if inplace else img.copy()
     x0, y0 = max(bar.x - margin, 0), max(bar.y - margin, 0)
     out[y0 : bar.y + bar.size + margin, x0 : bar.x + bar.width + margin] = 0

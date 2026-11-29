@@ -119,7 +119,7 @@ def hillshade(dem: np.ndarray, cell: float) -> np.ndarray:
 @lru_cache(maxsize=4)
 def shade(mid: str) -> Image.Image:
     t = package(mid).terrain
-    return Image.fromarray(hillshade(t.dem, t.d))
+    return Image.fromarray(hillshade(t.dem, t.cell_m))
 
 
 @lru_cache(maxsize=4)
@@ -198,10 +198,10 @@ async def crop(mid: str, x0: float, y0: float, x1: float, y1: float, mpp: float 
         t = package(mid).terrain
         # node (i, j) is pixel (i, ny-1-j); pixel centres are at +0.5 in PIL's edge coordinates
         box = (
-            (x0 - t.x0) / t.d + 0.5,
-            (t.ny - 1) - (y1 - t.y0) / t.d + 0.5,
-            (x1 - t.x0) / t.d + 0.5,
-            (t.ny - 1) - (y0 - t.y0) / t.d + 0.5,
+            (x0 - t.x0) / t.cell_m + 0.5,
+            (t.ny - 1) - (y1 - t.y0) / t.cell_m + 0.5,
+            (x1 - t.x0) / t.cell_m + 0.5,
+            (t.ny - 1) - (y0 - t.y0) / t.cell_m + 0.5,
         )
         out = shade(mid).transform(
             (w, h), Image.Transform.EXTENT, box, resample=Image.Resampling.BILINEAR, fillcolor=(40, 40, 40)

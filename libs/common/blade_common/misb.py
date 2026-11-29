@@ -1,24 +1,25 @@
-"""MISB ST 0601.8 UAS Datalink Local Set: the standard drone telemetry KLV item, built from tel record."""
+"""MISB ST 0601.8 UAS Datalink Local Set built from a tel record."""
 
 from __future__ import annotations
 
 import logging
 import math
 import struct
+from collections.abc import Sequence
 
-from .geo import ANCHORS, to_latlon
-from .klv import ber_length
+from .contracts import Vec3
+from .geo import REFERENCE_POINTS, to_latlon
+from .klv import encode_ber_length
 
 log = logging.getLogger("misb")
 
 UAS_LS_KEY = bytes.fromhex("060e2b34020b01010e01030101000000")
 VERSION = 8  # ST 0601.8, the revision this follows (Tag 65)
-_warned: set[str] = set()
+_maps_warned: set[str | None] = set()
 
 
 def camera_angles(cam: dict) -> tuple[float, float, float]:
-    """(azimuth, elevation, roll) deg of the camera in ST 0601 terms: azimuth clockwise from north, elevation
-    negative down, roll clockwise looking from behind the camera with the top of the image at zero."""
+    """Camera (azimuth, elevation, roll) in degrees, as ST 0601 defines them."""
     f, u = _unit(cam["z_axis"]), _unit(cam["y_axis"])  # forward (optical axis), up (top of the image)
     hx, hy = f[0], f[1]
     if math.hypot(hx, hy) < 1e-6:  # straight down (or up): the top of the image gives the heading
@@ -32,34 +33,33 @@ def camera_angles(cam: dict) -> tuple[float, float, float]:
 
 
 def unsigned(value: float, lo: float, hi: float, nbytes: int) -> bytes:
-    """ST 0601 "map 0..(2^n-1) to lo..hi", clamped to the range."""
+    """ST 0601 "map 0..(2^n-1) to lo..hi", clamped."""
     top = (1 << (8 * nbytes)) - 1
     return round((min(max(value, lo), hi) - lo) / (hi - lo) * top).to_bytes(nbytes, "big")
 
 
 def signed(value: float, hi: float, nbytes: int) -> bytes:
-    """ST 0601 "map -(2^(n-1)-1)..(2^(n-1)-1) to +/-hi", clamped to the range."""
+    """ST 0601 "map -(2^(n-1)-1)..(2^(n-1)-1) to +/-hi", clamped."""
     top = (1 << (8 * nbytes - 1)) - 1
     return round(min(max(value, -hi), hi) / hi * top).to_bytes(nbytes, "big", signed=True)
 
 
 def checksum(data: bytes) -> int:
-    """Tag 1: low 16 bits of the sum of 16-bit big-endian words, from the key up to the checksum's length byte."""
+    """Low 16 bits of the sum of the 16-bit big-endian words."""
     return sum(b << (8 * ((i + 1) % 2)) for i, b in enumerate(data)) & 0xFFFF
 
 
 def item(tag: int, value: bytes) -> bytes:
-    return bytes([tag]) + ber_length(len(value)) + value  # every tag used here is < 128: one BER-OID byte
+    return bytes([tag]) + encode_ber_length(len(value)) + value  # every tag here is < 128
 
 
 def encode_0601(tel: dict) -> bytes | None:
-    """The UAS Datalink LS of one tel record (with the uplink's t_capture, drone, mission), as one KLV item.
-    None for a map without an anchor."""
+    """None when the map has no reference points."""
     mp = tel.get("map")
-    if mp not in ANCHORS:
-        if mp not in _warned:
-            _warned.add(mp)
-            log.warning("no MISB anchor for map %r: frames carry only the blade telemetry", mp)
+    if mp not in REFERENCE_POINTS:
+        if mp not in _maps_warned:
+            _maps_warned.add(mp)
+            log.warning("no reference points for map %r: frames carry only the blade telemetry", mp)
         return None
     cam = tel["camera"]
     x, y, z = cam["pos_asl"]
@@ -95,18 +95,18 @@ def encode_0601(tel: dict) -> bytes | None:
         ]
     items.append(item(65, bytes([VERSION])))
     body = b"".join(items)
-    head = UAS_LS_KEY + ber_length(len(body) + 4) + body + b"\x01\x02"  # Tag 1 last, its value the sum so far
+    head = UAS_LS_KEY + encode_ber_length(len(body) + 4) + body + b"\x01\x02"  # Tag 1 last, its value the sum so far
     return head + checksum(head).to_bytes(2, "big")
 
 
-def _unit(v) -> tuple[float, float, float]:
+def _unit(v: Sequence[float]) -> Vec3:
     n = math.sqrt(sum(c * c for c in v)) or 1.0
     return v[0] / n, v[1] / n, v[2] / n
 
 
-def _dot(a, b) -> float:
+def _dot(a: Sequence[float], b: Sequence[float]) -> float:
     return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 
 
-def _cross(a, b) -> tuple[float, float, float]:
+def _cross(a: Sequence[float], b: Sequence[float]) -> Vec3:
     return a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]

@@ -235,8 +235,10 @@ def test_ground_size_holds_at_the_frame_edge():
     tel = look_at_tel(flat, (0.0, 0.0), 0, hfov=40.0)
     cam = Camera(tel)
     d = cam.rays(600, 300)[0]
-    ground = cam.o + d * (-cam.o[2] / d[2])  # flat ground at z 0, through the aim point
-    (u0, _), (u1, v) = cam.project(np.array([ground - 2 * cam.r, ground + 2 * cam.r]))  # 4 m across, near the edge
+    ground = cam.pos + d * (-cam.pos[2] / d[2])  # flat ground at z 0, through the aim point
+    (u0, _), (u1, v) = cam.project(
+        np.array([ground - 2 * cam.right, ground + 2 * cam.right])
+    )  # 4 m across, near the edge
     box = np.array([[u0, v - 5, u1, v]])
     assert (u1 - u0) * metres_per_px(tel, box)[0] == pytest.approx(4.0, rel=0.01)
 
@@ -440,7 +442,8 @@ def test_ingest_gives_live_drones_ids_and_a_replay_keeps_its_own(monkeypatch, pk
 
     ing, sent = im.Ingest(), []
     monkeypatch.setattr(im, "publish", lambda nc, subject, env, blob=None: sent.append((env.sid, env.wid, env.data)))
-    monkeypatch.setattr(ing, "_spawn", lambda coro: coro and coro.close())  # announce: not run here
+    monkeypatch.setattr(ing, "_schedule", lambda coro: coro and coro.close())
+    ing.nc = None  # no NATS: publish is faked  # announce: not run here
     tel = dict(look_at_tel(pkg.terrain, CENTRE, 1), drone="uav1", mission="m1", t_capture=time.time())
     live = ing.new_source("udp:10.0.0.5:5000", "live")
     replay = Source(key="push:rp", kind="replay", sid_override="rp-1", wid="rw-1", pipe=PipeReader(4))
@@ -690,7 +693,8 @@ async def test_stop_mission_ends_its_worlds_and_its_drones_get_new_ids(monkeypat
         sent.append((subject, env))
 
     monkeypatch.setattr(im, "publish", publish)
-    monkeypatch.setattr(ing, "_spawn", lambda coro: coro and coro.close())
+    monkeypatch.setattr(ing, "_schedule", lambda coro: coro and coro.close())
+    ing.nc = None  # no NATS: publish is faked
     tel = dict(look_at_tel(pkg.terrain, CENTRE, 1), drone="uav1", mission="m1", t_capture=time.time())
     src = ing.new_source("udp:10.0.0.5:5000", "live")
     ing.on_frame(src, Paired("?", dict(tel), b"", (320, 180), time.time(), time.time()))

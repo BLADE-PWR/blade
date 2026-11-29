@@ -16,7 +16,7 @@ from pydantic import BaseModel
 from blade_common import ports
 from blade_common.bus import close, connect
 from blade_common.service import env_bool, env_float, env_int, env_str, run_app
-from blade_common.util import extract, zip_root
+from blade_common.util import extract_folder, find_in_zip
 
 from .recorder import Recorder
 from .recording import IMPORT_SEGMENT, finalize_mission, list_recordings
@@ -82,14 +82,14 @@ async def upload(file: UploadFile, name: str | None = None):
         z = zipfile.ZipFile(io.BytesIO(data))
     except zipfile.BadZipFile:
         raise HTTPException(400, "not a zip") from None
-    prefix = zip_root(z, "stream.ts")
+    prefix = find_in_zip(z, "stream.ts")
     if prefix is None:
         raise HTTPException(400, "zip has no stream.ts")
     rid = name or (prefix.strip("/").split("/")[-1] if prefix else Path(file.filename or "upload").stem)
     d = ROOT / rid
     if d.exists():
         raise HTTPException(409, f"{rid} exists")
-    extract(z, prefix, d / IMPORT_SEGMENT)
+    extract_folder(z, prefix, d / IMPORT_SEGMENT)
     return await _finalize_import(d)
 
 

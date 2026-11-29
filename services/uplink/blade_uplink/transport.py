@@ -10,6 +10,7 @@ import logging
 import socket
 import threading
 import time
+from collections.abc import Callable
 
 log = logging.getLogger("uplink.transport")
 TS_PACKET = 188
@@ -25,7 +26,7 @@ class UdpSink:
         self.bytes = 0
         self._pending = b""
 
-    def write(self, data) -> int:
+    def write(self, data: bytes) -> int:
         b = self._pending + bytes(data)
         n = len(b) - len(b) % TS_PACKET
         step = self.per_datagram * TS_PACKET
@@ -52,29 +53,36 @@ class UdpSink:
 
 
 class TcpSink:
-    def __init__(self, host: str, port: int, fps: int, max_queue_s: float = 0.5, connect=None):
+    def __init__(
+        self,
+        host: str,
+        port: int,
+        fps: int,
+        max_queue_s: float = 0.5,
+        connect: Callable[[], socket.socket] | None = None,
+    ):
         self.addr = (host, port)
         self.max_frames = max(2, int(fps * max_queue_s))
         self.bytes = 0
         self.frames_dropped = 0
         self.resyncs = 0
-        self._unit = bytearray()
+        self._frame = bytearray()
         self._queue: collections.deque[tuple[bytes, bool]] = collections.deque()
-        self._cv = threading.Condition()
+        self._cond = threading.Condition()
         self._skip_to_key = True
         self._closed = False
         self._connect = connect or self._tcp_connect
         self.connected = False
         threading.Thread(target=self._run, name="tcp-uplink", daemon=True).start()
 
-    def write(self, data) -> int:
-        self._unit += data
+    def write(self, data: bytes) -> int:
+        self._frame += data
         self.bytes += len(data)
         return len(data)
 
     def end_frame(self, keyframe: bool) -> None:
-        unit, self._unit = bytes(self._unit), bytearray()
-        with self._cv:
+        frame, self._frame = bytes(self._frame), bytearray()
+        with self._cond:
             if self._skip_to_key and not keyframe:
                 self.frames_dropped += 1
                 return
@@ -86,11 +94,11 @@ class TcpSink:
                     self.frames_dropped += 1
                     return
                 self._skip_to_key = False
-            self._queue.append((unit, keyframe))
-            self._cv.notify()
+            self._queue.append((frame, keyframe))
+            self._cond.notify()
 
     def stats(self) -> str:
-        with self._cv:
+        with self._cond:
             q = len(self._queue)
         state = "connected" if self.connected else "connecting"
         return f"tcp {state}, queue {q} frames, {self.frames_dropped} frames dropped, {self.resyncs} resyncs"
@@ -99,17 +107,16 @@ class TcpSink:
         pass
 
     def close(self) -> None:
-        with self._cv:
+        with self._cond:
             self._closed = True
-            self._cv.notify()
+            self._cond.notify()
 
     def _resync(self) -> None:
-        """Drop everything queued and wait for the next keyframe (caller holds the lock)."""
         self.frames_dropped += len(self._queue)
         self._queue.clear()
         self._skip_to_key = True
 
-    def _tcp_connect(self):
+    def _tcp_connect(self) -> socket.socket:
         s = socket.create_connection(self.addr, timeout=3)
         s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         # a small kernel buffer: backlog then shows in our queue, where it can be dropped frame by frame
@@ -120,12 +127,12 @@ class TcpSink:
     def _run(self) -> None:
         sock = None
         while True:
-            with self._cv:
+            with self._cond:
                 while not self._queue and not self._closed:
-                    self._cv.wait(0.5)
+                    self._cond.wait(0.5)
                 if self._closed and not self._queue:
                     break
-                unit = self._queue.popleft() if self._queue and sock is not None else None
+                frame = self._queue.popleft() if self._queue and sock is not None else None
             if sock is None:
                 try:
                     sock = self._connect()
@@ -133,19 +140,20 @@ class TcpSink:
                     log.info("tcp connected to %s:%d", *self.addr)
                 except OSError as e:
                     log.debug("tcp connect: %s", e)
-                    with self._cv:
+                    with self._cond:
                         self._resync()
                     time.sleep(1.0)
                 continue
+            assert frame is not None  # connected and not closed: the wait above ends only with a frame queued
             try:
-                sock.sendall(unit[0])
+                sock.sendall(frame[0])
             except OSError as e:
                 log.warning("tcp link lost (%s); reconnecting", e)
                 self.connected = False
                 with contextlib.suppress(OSError):
                     sock.close()
                 sock = None
-                with self._cv:
+                with self._cond:
                     self._resync()
         if sock is not None:
             sock.close()

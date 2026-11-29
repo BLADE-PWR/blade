@@ -10,6 +10,7 @@ SIGMA_DEM_M = 0.5
 
 
 def ground_sigma(slant_m: float, depression_rad: float, ifov_rad: float, box_h_px: float, grp: str) -> float:
+    """Expected horizontal error (1 sigma, m) of the ground point under a box."""
     ang = SIGMA_BOX.get(grp, 0.1) * box_h_px * ifov_rad
     s = max(math.sin(depression_rad), 0.05)
     t = max(math.tan(depression_rad), 0.05)

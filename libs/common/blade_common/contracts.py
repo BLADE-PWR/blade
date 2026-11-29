@@ -1,6 +1,4 @@
-"""Message contract v1: one envelope for every bus message, one payload model per subject
-(frames.<sid>, detections.<sid>, geo.<sid>, world.<wid>.objects, alerts.<wid>, worlds.<wid>, clusters.<wid>, ...).
-sid (a drone's stream) and wid (a world) are ids the backend picks; people pick the names (tel.drone, tel.mission).
+"""Every bus message is an Envelope with one payload model per subject.
 `python -m blade_common.contracts` writes contracts/*.schema.json."""
 
 from __future__ import annotations
@@ -242,7 +240,7 @@ class TruthMatch(BaseModel):
     xy: Vec2
     oid: str | None = None
     err_m: float | None = None
-    in_view: bool = True  # False: no drone sees it; shown on the map, not scored
+    in_view: bool = Field(True, description="False: no drone sees it; shown on the map, not scored")
 
 
 class GroupEval(BaseModel):

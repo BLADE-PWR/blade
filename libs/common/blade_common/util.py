@@ -3,11 +3,12 @@ from __future__ import annotations
 import math
 import shutil
 import zipfile
+from collections.abc import Sequence
 from pathlib import Path
 
 
-def link(objs: list[dict], radius_m: float) -> list[list[dict]]:
-    """Single linkage: objects within radius_m of one another, directly or through others."""
+def near_groups(objs: list[dict], radius_m: float) -> list[list[dict]]:
+    """Groups objects within radius_m of each other, directly or through others."""
     seen: set[str] = set()
     groups = []
     for o in objs:
@@ -26,8 +27,7 @@ def link(objs: list[dict], radius_m: float) -> list[list[dict]]:
     return groups
 
 
-def inside(poly, x: float, y: float) -> bool:
-    """Point in polygon [[x, y], ...] (ray casting)."""
+def inside(poly: Sequence[Sequence[float]], x: float, y: float) -> bool:
     hit = False
     for (x1, y1), (x2, y2) in zip(poly, [*poly[1:], poly[0]]):
         if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1 + 1e-12) + x1:
@@ -35,17 +35,17 @@ def inside(poly, x: float, y: float) -> bool:
     return hit
 
 
-def zip_root(z: zipfile.ZipFile, marker: str) -> str | None:
-    """The folder inside the zip that holds `marker` ("" for the top level), or None."""
-    hit = next((n for n in z.namelist() if n.endswith(marker)), None)
-    return None if hit is None else hit[: -len(marker)]
+def find_in_zip(zf: zipfile.ZipFile, filename: str) -> str | None:
+    """Folder in the zip that holds filename ("" at the top level), or None."""
+    hit = next((n for n in zf.namelist() if n.endswith(filename)), None)
+    return None if hit is None else hit[: -len(filename)]
 
 
-def extract(z: zipfile.ZipFile, prefix: str, dest: Path) -> None:
-    """Extract everything under prefix into dest, skipping paths that would escape it."""
-    for n in z.namelist():
+def extract_folder(zf: zipfile.ZipFile, prefix: str, dest: Path) -> None:
+    """Skips paths that would land outside dest."""
+    for n in zf.namelist():
         if n.startswith(prefix) and not n.endswith("/") and ".." not in n:
             target = dest / n[len(prefix) :]
             target.parent.mkdir(parents=True, exist_ok=True)
-            with z.open(n) as src, open(target, "wb") as dst:
+            with zf.open(n) as src, open(target, "wb") as dst:
                 shutil.copyfileobj(src, dst)

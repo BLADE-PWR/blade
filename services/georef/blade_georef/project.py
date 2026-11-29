@@ -24,7 +24,7 @@ def anchor(d: dict) -> tuple[float, float, float]:
 
 def project_frame(terrain: Terrain, tel: dict, dets: list[dict]) -> dict:
     cam = Camera(tel)
-    W, H = cam.W, cam.H
+    W, H = cam.width, cam.height
     anchors = [anchor(d) for d in dets]
     px = [(u, v) for u, v, _ in anchors] + [(0, 0), (W, 0), (W, H), (0, H), (W / 2, H / 2)]
     lifts = np.array([lift for _, _, lift in anchors] + [0.0] * 5)
@@ -33,7 +33,7 @@ def project_frame(terrain: Terrain, tel: dict, dets: list[dict]) -> dict:
     hits = np.full((len(px), 3), np.nan)
     for lift in np.unique(lifts):  # lowering the camera = raising the terrain
         sel = lifts == lift
-        h = terrain.intersect(cam.o - np.array([0.0, 0.0, lift]), rays[sel])
+        h = terrain.intersect(cam.pos - np.array([0.0, 0.0, lift]), rays[sel])
         h[:, 2] = terrain.height(h[:, 0], h[:, 1]) if lift else h[:, 2]
         hits[sel] = h
     n = len(dets)
@@ -41,7 +41,7 @@ def project_frame(terrain: Terrain, tel: dict, dets: list[dict]) -> dict:
     for d, ray, hit in zip(dets, rays[:n], hits[:n]):
         p = {"tid": d.get("tid"), "cls": d["cls"], "grp": d["grp"], "conf": d["conf"]}
         if np.isfinite(hit[0]):
-            slant = float(np.linalg.norm(hit - cam.o))
+            slant = float(np.linalg.norm(hit - cam.pos))
             p["xyz"] = [round(float(v), 2) for v in hit]
             p["sigma_m"] = round(
                 ground_sigma(
@@ -56,10 +56,10 @@ def project_frame(terrain: Terrain, tel: dict, dets: list[dict]) -> dict:
         pts.append(p)
     footprint = [[round(float(h[0]), 1), round(float(h[1]), 1)] if np.isfinite(h[0]) else None for h in hits[n : n + 4]]
     centre = hits[n + 4]
-    out = {"camera": [round(float(v), 2) for v in cam.o], "footprint": footprint, "pts": pts}
+    out = {"camera": [round(float(v), 2) for v in cam.pos], "footprint": footprint, "pts": pts}
     if np.isfinite(centre[0]):
         out["centre"] = [round(float(v), 2) for v in centre]
-        out["gsd_m"] = round(float(np.linalg.norm(centre - cam.o)) * cam.ifov_rad(), 4)
+        out["gsd_m"] = round(float(np.linalg.norm(centre - cam.pos)) * cam.ifov_rad(), 4)
         if cam.range_m:
-            out["range_check_m"] = round(abs(float(np.linalg.norm(centre - cam.o)) - cam.range_m), 2)
+            out["range_check_m"] = round(abs(float(np.linalg.norm(centre - cam.pos)) - cam.range_m), 2)
     return out

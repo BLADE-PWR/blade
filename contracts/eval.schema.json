@@ -183,6 +183,7 @@
         },
         "in_view": {
           "default": true,
+          "description": "False: no drone sees it; shown on the map, not scored",
           "title": "In View",
           "type": "boolean"
         },

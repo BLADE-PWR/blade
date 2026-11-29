@@ -8,10 +8,14 @@ import contextlib
 import json
 import os
 import time
+from typing import Any
 
 import nats
 from nats.aio.client import Client as NATS
 from nats.aio.msg import Msg
+from nats.js import JetStreamContext
+from nats.js.api import KeyValueConfig
+from nats.js.kv import KeyValue
 
 from .contracts import Envelope
 
@@ -24,7 +28,7 @@ def now() -> float:
 
 async def connect(name: str, url: str | None = None) -> NATS:
     url = url or os.environ.get("NATS_URL", "nats://127.0.0.1:4222")
-    # connect_timeout: at startup every service connects at once and NATS can take a few seconds to answer
+    # all services start at once and NATS may need a few seconds
     return await nats.connect(url, name=name, connect_timeout=10, max_reconnect_attempts=-1, reconnect_time_wait=1.0)
 
 
@@ -56,31 +60,31 @@ def stamp(env: Envelope, stage: str, t_in: float, t_out: float | None = None) ->
 
 
 def forward(src: Envelope, data: dict, stage: str, t_in: float) -> Envelope:
-    """New envelope for the next subject: same key and timings, new payload, this stage stamped."""
     env = Envelope(sid=src.sid, frame=src.frame, wid=src.wid, ts=dict(src.ts), data=data)
     return stamp(env, stage, t_in)
 
 
-def jdump(obj) -> bytes:
+def json_bytes(obj: Any) -> bytes:
     return json.dumps(obj, separators=(",", ":")).encode()
 
 
-async def kv_bucket(js, name: str, ttl: float | None = None):
+async def kv_bucket(js: JetStreamContext, name: str, ttl: float | None = None) -> KeyValue:
     try:
         return await js.key_value(name)
     except Exception:
-        return await js.create_key_value(bucket=name, history=1, **({"ttl": ttl} if ttl else {}))
+        return await js.create_key_value(KeyValueConfig(bucket=name, history=1, ttl=ttl))
 
 
-async def kv_read(kv, prefix: str = "") -> dict[str, dict]:
-    """Every JSON entry of a KV bucket (whose key starts with prefix)."""
+async def kv_read(kv: KeyValue, prefix: str = "") -> dict[str, dict]:
     out = {}
     try:
         keys = await kv.keys()
-    except Exception:  # raised when the bucket is empty
+    except Exception:
         return out
     for k in keys:
         if k.startswith(prefix):
             with contextlib.suppress(Exception):
-                out[k] = json.loads((await kv.get(k)).value)
+                entry = await kv.get(k)
+                if entry.value:
+                    out[k] = json.loads(entry.value)
     return out

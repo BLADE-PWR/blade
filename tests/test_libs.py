@@ -109,7 +109,7 @@ def test_camera_project_ray_roundtrip():
     cam = Camera(tel)
     px = np.array([[0, 0], [960, 540], [1919, 1079], [300, 800]], float)
     d = cam.rays(px[:, 0], px[:, 1])
-    back = cam.project(cam.o + d * 700)
+    back = cam.project(cam.pos + d * 700)
     assert np.allclose(back, px, atol=1e-6)
 
 

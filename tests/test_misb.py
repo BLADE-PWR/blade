@@ -6,7 +6,7 @@ import struct
 import pytest
 
 from blade_common import geo, klv, misb
-from blade_common.klv import read_ber
+from blade_common.klv import decode_ber_length
 
 
 @pytest.mark.parametrize(
@@ -65,13 +65,13 @@ def tel(**over):
 def parse(buf: bytes) -> list[tuple[int, bytes]]:
     """The items of one UAS Datalink LS, after checking the key, the length and the checksum."""
     assert buf[:16] == misb.UAS_LS_KEY
-    n, i = read_ber(buf, 16)
+    n, i = decode_ber_length(buf, 16)
     assert i + n == len(buf)
     assert misb.checksum(buf[:-2]) == int.from_bytes(buf[-2:], "big")
     items = []
     while i < len(buf):
         tag = buf[i]
-        n, j = read_ber(buf, i + 1)
+        n, j = decode_ber_length(buf, i + 1)
         items.append((tag, buf[j : j + n]))
         i = j + n
     return items

@@ -23,6 +23,7 @@ from collections import Counter, deque
 import numpy as np
 
 from blade_common.contracts import Prediction, WorldObject
+from blade_common.util import inside
 
 GAP_S = 2.0  # stitching window
 LIVE_S = 1.0  # "watching now" for cross-stream merges
@@ -49,16 +50,6 @@ PRED_VMAX = {"soldier": 7.0, "vehicle": 30.0}  # m/s: faster is the filter catch
 LOOK_S = 3.0  # s a working camera watches a stale object's spot before it counts as hidden
 VIEW_FRESH_S = 1.0  # s a camera's last footprint counts as where it looks now
 NO_MODEL = "none"  # the detector's model on an auto stream at a scale no model covers
-
-
-def inside(poly: list, xy) -> bool:
-    """Point in polygon (ray casting)."""
-    x, y = xy
-    hit = False
-    for (x1, y1), (x2, y2) in zip(poly, poly[-1:] + poly[:-1]):
-        if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1) + x1:
-            hit = not hit
-    return hit
 
 
 def assoc(grp: str) -> str:
@@ -263,7 +254,7 @@ class World:
 
     def _hides(self, o: Obj, t: float) -> bool:
         """Times how long a working camera watches the stale object's spot; True when it has just become hidden."""
-        if not any(t - vt <= VIEW_FRESH_S and inside(poly, o.x[:2]) for vt, poly in self.views.values()):
+        if not any(t - vt <= VIEW_FRESH_S and inside(poly, *o.x[:2]) for vt, poly in self.views.values()):
             o.looked = None
             return False
         o.looked = t if o.looked is None else o.looked

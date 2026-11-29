@@ -9,6 +9,7 @@ from pathlib import Path
 
 import numpy as np
 import tifffile
+from numpy.typing import ArrayLike
 
 
 class Terrain:
@@ -16,7 +17,7 @@ class Terrain:
         if dem.ndim != 2 or min(dem.shape) < 2:
             raise ValueError(f"DEM must be a 2-D grid, got {dem.shape}")
         self.dem = np.ascontiguousarray(dem, dtype=np.float32)
-        self.d = float(cell_m)
+        self.cell_m = float(cell_m)
         self.x0, self.y0 = float(x0), float(y0)
         self.ny, self.nx = self.dem.shape
         self.hmin = float(self.dem.min())
@@ -24,14 +25,13 @@ class Terrain:
 
     @property
     def extent(self) -> tuple[float, float, float, float]:
-        """x0, y0, x1, y1 of the node grid."""
-        return self.x0, self.y0, self.x0 + (self.nx - 1) * self.d, self.y0 + (self.ny - 1) * self.d
+        return self.x0, self.y0, self.x0 + (self.nx - 1) * self.cell_m, self.y0 + (self.ny - 1) * self.cell_m
 
-    def height(self, x, y) -> np.ndarray:
+    def height(self, x: ArrayLike, y: ArrayLike) -> np.ndarray:
         x = np.asarray(x, dtype=np.float64)
         y = np.asarray(y, dtype=np.float64)
-        fx = np.clip((x - self.x0) / self.d, 0.0, self.nx - 1.0)
-        fy = np.clip((y - self.y0) / self.d, 0.0, self.ny - 1.0)
+        fx = np.clip((x - self.x0) / self.cell_m, 0.0, self.nx - 1.0)
+        fy = np.clip((y - self.y0) / self.cell_m, 0.0, self.ny - 1.0)
         i = np.minimum(fx.astype(np.int64), self.nx - 2)
         j = np.minimum(fy.astype(np.int64), self.ny - 2)
         u, v = fx - i, fy - j
@@ -43,8 +43,8 @@ class Terrain:
         upper = ne + (1 - u) * (nw - ne) + (1 - v) * (se - ne)
         return np.where(u + v <= 1, lower, upper)
 
-    def intersect(self, origin, dirs, tmax: float = 12000.0, tol: float = 0.05) -> np.ndarray:
-        """First terrain hit of each ray (march a third of a cell, then bisect); (n, 3), NaN for a miss."""
+    def intersect(self, origin: ArrayLike, dirs: ArrayLike, tmax: float = 12000.0, tol: float = 0.05) -> np.ndarray:
+        """First terrain hit of each ray, NaN for a miss."""
         o = np.asarray(origin, dtype=np.float64)
         dirs = np.atleast_2d(np.asarray(dirs, dtype=np.float64))
         n = len(dirs)
@@ -52,7 +52,7 @@ class Terrain:
         if n == 0:
             return out
         dz = dirs[:, 2]
-        step = self.d / 3
+        step = self.cell_m / 3
         # march only between the highest and the lowest terrain height
         t0 = np.where((dz < 0) & (o[2] > self.hmax), (o[2] - self.hmax) / np.maximum(-dz, 1e-9) - step, 0.0)
         t0 = np.maximum(t0, 0.0)

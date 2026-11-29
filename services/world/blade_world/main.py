@@ -19,7 +19,7 @@ from fastapi import FastAPI, HTTPException, Response
 from blade_common import ports
 from blade_common.bus import close, connect, decode, forward, now, publish
 from blade_common.contracts import Envelope, WorldEventsData, WorldObjectsData
-from blade_common.geo import ANCHORS
+from blade_common.geo import REFERENCE_POINTS
 from blade_common.service import Diag, env_float, env_int, env_str, run_app
 
 from .clock import WorldClock
@@ -164,7 +164,7 @@ async def export(wid: str, format: Literal["geojson", "kml"] = "geojson"):
     if wid not in worlds:
         raise HTTPException(404, f"{wid} not found")
     snap = await snapshot(wid)
-    if snap["map"] not in ANCHORS:
+    if snap["map"] not in REFERENCE_POINTS:
         raise HTTPException(404, f"map {snap['map']} has no latitude / longitude anchor")
     pts = points(snap["map"], snap["objects"], snap["events"])
     name = f"situation_{snap['map']}_{datetime.fromtimestamp(snap['t']).strftime('%Y-%m-%d_%H%M%S')}"

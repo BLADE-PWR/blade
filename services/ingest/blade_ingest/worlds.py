@@ -30,11 +30,11 @@ class World:
     map: str
     kind: str  # live | replay
     started: float = field(default_factory=time.time)
-    last: float = field(default_factory=time.time)  # wall time of its last frame
+    last_frame: float = field(default_factory=time.time)  # epoch s
     ended: float | None = None
     drones: dict[str, str] = field(default_factory=dict)  # sid -> name shown
-    asked: dict[str, str] = field(default_factory=dict)  # sid -> name its uplink asked for (before any suffix)
-    owner: dict[str, str] = field(default_factory=dict)  # sid -> source key of the uplink sending as it, if any
+    asked_names: dict[str, str] = field(default_factory=dict)  # sid -> name its uplink asked for (before any suffix)
+    owners: dict[str, str] = field(default_factory=dict)  # sid -> source key of the uplink sending as it, if any
     previous: dict[str, str] = field(default_factory=dict)  # sid -> the sid the drone had before (settings go along)
 
     def info(self) -> dict:
@@ -61,7 +61,7 @@ class Joined:
 class Worlds:
     def __init__(self, alive: Callable[[str], bool]):
         self.alive = alive  # source key -> that uplink is still connected
-        self.lock = threading.Lock()  # demux threads of several sources assign at once
+        self.lock = threading.Lock()
         self.live: dict[tuple[str, str], World] = {}  # (mission, map) -> its world
         self.by_wid: dict[str, World] = {}
         self.last_sid: dict[tuple[str, str], str] = {}  # (mission, drone name) -> its latest sid, in any world
@@ -78,27 +78,26 @@ class Worlds:
                 sid = next((s for s, x in w.drones.items() if x == name), None)
                 if sid is None:  # a new drone
                     sid = new_id("d")
-                    w.drones[sid], w.asked[sid] = name, drone
+                    w.drones[sid], w.asked_names[sid] = name, drone
                     if (prev := self.last_sid.get((mission, name))) is not None:
                         w.previous[sid] = prev
                     self.last_sid[(mission, name)] = sid
                     changed = True
                     break
-                owner = w.owner.get(sid)
+                owner = w.owners.get(sid)
                 if owner in (None, key) or not self.alive(owner):  # free, its own, or its uplink came back
                     break
                 n += 1  # another connected uplink flies under this name
                 name = f"{drone}-{n}"
-            w.owner[sid] = key
-            w.last = time.time()
+            w.owners[sid] = key
+            w.last_frame = time.time()
             return Joined(w, sid, name, changed)
 
     def leave(self, wid: str, sid: str) -> None:
-        """The uplink sending as sid went to another world (another map): another uplink may take the name."""
         with self.lock:
             w = self.by_wid.get(wid)
             if w is not None:
-                w.owner.pop(sid, None)
+                w.owners.pop(sid, None)
 
     def join_replay(self, wid: str, sid: str, mission: str, map_name: str, drone: str) -> Joined:
         with self.lock:
@@ -112,22 +111,20 @@ class Worlds:
             return Joined(w, sid, w.drones[sid], changed)
 
     def seen(self, wid: str, t: float) -> None:
-        """A frame of the world arrived."""
         w = self.by_wid.get(wid)
         if w is not None:
-            w.last = t
+            w.last_frame = t
 
     def idle(self, now: float, live_s: float, pushed: set[str], replay_s: float) -> list[str]:
-        """Worlds to end: live ones none of whose drones has sent a frame for live_s, replay ones with no push open
-        (pushed: the replay worlds that have one) for replay_s."""
         with self.lock:
             for wid in pushed:
                 if wid in self.by_wid:
-                    self.by_wid[wid].last = now
-            return [w.wid for w in self.by_wid.values() if now - w.last > (live_s if w.kind == "live" else replay_s)]
+                    self.by_wid[wid].last_frame = now
+            return [
+                w.wid for w in self.by_wid.values() if now - w.last_frame > (live_s if w.kind == "live" else replay_s)
+            ]
 
     def end(self, wid: str) -> World | None:
-        """-> the world, ended and forgotten (None if it had ended already)."""
         with self.lock:
             w = self.by_wid.pop(wid, None)
             if w is None:
@@ -138,7 +135,6 @@ class Worlds:
             return w
 
     def missions(self) -> list[dict]:
-        """The live missions: each with its worlds (one per map) and their drones, for picking one to watch."""
         with self.lock:
             out: dict[str, list[dict]] = {}
             for w in self.live.values():
@@ -146,20 +142,17 @@ class Worlds:
         return [{"mission": m, "worlds": ws} for m, ws in sorted(out.items())]
 
     def of_mission(self, mission: str) -> list[dict]:
-        """The live worlds of a mission (one per map), for a viewer that starts following it."""
         with self.lock:
             return [w.info() for w in self.live.values() if w.mission == mission]
 
     def truth_ids(self, mission: str, drone: str, host: str) -> tuple[str, str] | None:
-        """-> (wid, sid) of the live drone an uplink's truth belongs to, or None before its first frame.
-        Truth comes from its own socket, so it is found by names: of two uplinks under one name, the one on the
-        truth's host; of one drone in two worlds (it changed maps), the one still connected."""
+        """Truth comes on its own socket, so the drone is found by names (and host)."""
         with self.lock:
             hits = [
-                (w.wid, sid, w.owner.get(sid, ""))
+                (w.wid, sid, w.owners.get(sid, ""))
                 for w in self.live.values()
                 if w.mission == mission
-                for sid, asked in w.asked.items()
+                for sid, asked in w.asked_names.items()
                 if asked == drone
             ]
         if not hits:
@@ -169,6 +162,5 @@ class Worlds:
 
 
 def _host(key: str) -> str:
-    """ "udp:10.0.0.5:51234" -> "10.0.0.5" """
     parts = key.split(":")
     return ":".join(parts[1:-1]) if len(parts) > 2 else ""

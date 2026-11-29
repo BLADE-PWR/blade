@@ -5,18 +5,17 @@ from __future__ import annotations
 import json
 
 TEL_KEY = bytes.fromhex("060e2b34010101010f0000005a504901")
-PAD_KEY = bytes.fromhex("060e2b34010101010f0000005a504900")  # empty filler, see TsWriter.write
+PAD_KEY = bytes.fromhex("060e2b34010101010f0000005a504900")  # an empty packet after each frame: marks its end
 
 
-def ber_length(n: int) -> bytes:
+def encode_ber_length(n: int) -> bytes:
     if n < 0x80:
         return bytes([n])
     body = n.to_bytes((n.bit_length() + 7) // 8, "big")
     return bytes([0x80 | len(body)]) + body
 
 
-def read_ber(buf: bytes, i: int) -> tuple[int, int]:
-    """-> (length, index after the length field)."""
+def decode_ber_length(buf: bytes, i: int) -> tuple[int, int]:
     first = buf[i]
     if first < 0x80:
         return first, i + 1
@@ -25,15 +24,14 @@ def read_ber(buf: bytes, i: int) -> tuple[int, int]:
 
 
 def encode(key: bytes, value: bytes) -> bytes:
-    return key + ber_length(len(value)) + value
+    return key + encode_ber_length(len(value)) + value
 
 
 def decode(buf: bytes) -> list[tuple[bytes, bytes]]:
-    """All (key, value) pairs in a packet; stops at a truncated tail."""
     out, i = [], 0
     while i + 17 <= len(buf):
         key = bytes(buf[i : i + 16])
-        n, j = read_ber(buf, i + 16)
+        n, j = decode_ber_length(buf, i + 16)
         if j + n > len(buf):
             break
         out.append((key, bytes(buf[j : j + n])))

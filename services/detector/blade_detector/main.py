@@ -23,7 +23,7 @@ from blade_common import ports
 from blade_common.bus import close, connect, decode, forward, now, publish
 from blade_common.contracts import DetectionsData
 from blade_common.service import Diag, env_float, env_int, env_str, run_app
-from blade_common.util import extract, zip_root
+from blade_common.util import extract_folder, find_in_zip
 
 from .cluster import HEARTBEAT_S, Cluster
 from .ground import auto_imgsz, too_big
@@ -331,11 +331,11 @@ async def model(mid: str):
 @app.post("/models")
 async def upload_model(file: UploadFile):
     z = zipfile.ZipFile(io.BytesIO(await file.read()))
-    prefix = zip_root(z, "model.yaml")
+    prefix = find_in_zip(z, "model.yaml")
     if prefix is None:
         raise HTTPException(400, "zip has no model.yaml")
     tmp = MODELS_DIR / f".upload-{time.time_ns()}"
-    extract(z, prefix, tmp)
+    extract_folder(z, prefix, tmp)
     try:
         pkg = ModelPackage.load(tmp)
     except Exception as e:

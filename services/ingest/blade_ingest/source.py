@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 
 import av
 import numpy as np
+from av.error import FFmpegError
 from PIL import Image
 
 from blade_common import klv
@@ -31,10 +32,10 @@ DEMUX_OPTIONS = {
 
 
 class PipeReader(io.RawIOBase):
-    """Blocking file-like over a queue of byte chunks; None in the queue = end of stream."""
+    """read() blocks until bytes are fed; feeding None ends it."""
 
     def __init__(self, maxsize: int = 256):
-        self.q: queue.Queue[bytes | None] = queue.Queue(maxsize)
+        self.chunks: queue.Queue[bytes | None] = queue.Queue(maxsize)
         self._buf = b""
         self._eof = False
 
@@ -43,14 +44,14 @@ class PipeReader(io.RawIOBase):
 
     def feed(self, chunk: bytes | None, block: bool = True, timeout: float | None = None) -> bool:
         try:
-            self.q.put(chunk, block=block, timeout=timeout)
+            self.chunks.put(chunk, block=block, timeout=timeout)
             return True
         except queue.Full:
             return False
 
     def read(self, n: int = -1) -> bytes:
         while not self._buf and not self._eof:
-            chunk = self.q.get()
+            chunk = self.chunks.get()
             if chunk is None:
                 self._eof = True
                 break
@@ -61,22 +62,29 @@ class PipeReader(io.RawIOBase):
         return out
 
 
-class TelemetryTap:
-    """KLV telemetry read straight from the TS packets (FFmpeg emits a metadata PES one frame late)."""
+@dataclass
+class _OpenPes:
+    pts: int
+    payload: bytearray
+    size: int
 
-    DATA_IDS = (0xBD, 0xFC)
+
+class TelemetryTap:
+    """Reads KLV straight from the TS packets, a frame before FFmpeg's demuxer has it."""
+
+    DATA_IDS = (0xBD, 0xFC)  # PES stream ids of private and metadata streams
 
     def __init__(self, on_tel: Callable[[int, dict], None]):
         self.on_tel = on_tel
-        self.rest = b""
-        self.pes: dict[int, list] = {}  # pid -> [pts, payload, payload length]
-        self.skip: set[int] = {0, 0x11, 0x1FFF}  # PAT, SDT, null; video PIDs get added
+        self._leftover = b""
+        self._open: dict[int, _OpenPes] = {}  # pid -> its PES being collected
+        self._ignored_pids: set[int] = {0, 0x11, 0x1FFF}  # PAT, SDT, null; video PIDs get added
 
     def feed(self, data: bytes) -> None:
-        b = self.rest + data
+        b = self._leftover + data
         i = b.find(b"\x47") if b[:1] != b"\x47" else 0
         if i < 0:
-            self.rest = b""
+            self._leftover = b""
             return
         end = i + (len(b) - i) // 188 * 188
         for o in range(i, end, 188):
@@ -84,32 +92,32 @@ class TelemetryTap:
             if pkt[0] != 0x47:
                 continue
             pid = (pkt[1] & 0x1F) << 8 | pkt[2]
-            if pid in self.skip or not pkt[3] & 0x10:
+            if pid in self._ignored_pids or not pkt[3] & 0x10:
                 continue
-            j = 4 + (1 + pkt[4] if pkt[3] & 0x20 else 0)
+            j = 4 + (1 + pkt[4] if pkt[3] & 0x20 else 0)  # after the adaptation field
             if pkt[1] & 0x40:
-                self.pes.pop(pid, None)
+                self._open.pop(pid, None)
                 if pkt[j : j + 3] != b"\x00\x00\x01" or pkt[j + 3] not in self.DATA_IDS:
-                    self.skip.add(pid)
+                    self._ignored_pids.add(pid)
                     continue
                 length = pkt[j + 4] << 8 | pkt[j + 5]
-                hl = pkt[j + 8]
+                header_len = pkt[j + 8]
                 if not pkt[j + 7] & 0x80 or not length:
                     continue  # no PTS, or no length: leave it to the demuxer
-                q = pkt[j + 9 : j + 14]
-                pts = ((q[0] >> 1) & 7) << 30 | q[1] << 22 | (q[2] >> 1) << 15 | q[3] << 7 | q[4] >> 1
-                self.pes[pid] = [pts, bytearray(pkt[j + 9 + hl :]), length - 3 - hl]
-            elif pid in self.pes:
-                self.pes[pid][1] += pkt[j:]
+                t = pkt[j + 9 : j + 14]
+                pts = ((t[0] >> 1) & 7) << 30 | t[1] << 22 | (t[2] >> 1) << 15 | t[3] << 7 | t[4] >> 1
+                self._open[pid] = _OpenPes(pts, bytearray(pkt[j + 9 + header_len :]), length - 3 - header_len)
+            elif pid in self._open:
+                self._open[pid].payload += pkt[j:]
             else:
                 continue
-            st = self.pes[pid]
-            if len(st[1]) >= st[2]:
-                del self.pes[pid]
-                tel = klv.decode_tel(bytes(st[1][: st[2]]))
+            pes = self._open[pid]
+            if len(pes.payload) >= pes.size:
+                del self._open[pid]
+                tel = klv.decode_tel(bytes(pes.payload[: pes.size]))
                 if tel is not None:
-                    self.on_tel(st[0], tel)
-        self.rest = b[end:]
+                    self.on_tel(pes.pts, tel)
+        self._leftover = b[end:]
 
 
 @dataclass
@@ -137,20 +145,20 @@ class Source:
     pipe: PipeReader = field(default_factory=PipeReader)
     sid: str | None = None
     drone: str | None = None  # the drone's name shown
-    joined: tuple | None = None  # (mission, map, name asked for) its world and sid were picked by
+    joined: tuple[str, str, str] | None = None  # (mission, map, asked name)
     started: float = field(default_factory=time.time)
     last_seen: float = field(default_factory=time.time)
     frames: int = 0
     unpaired: int = 0
     decode_errors: int = 0
-    video: str | None = None
+    codec: str | None = None
     size: tuple[int, int] | None = None
     done: threading.Event = field(default_factory=threading.Event)
 
     def __post_init__(self):
         self.sid = self.sid_override
-        self._tel: OrderedDict[int, dict] = OrderedDict()  # pts -> tel
-        self._pending: deque = deque()  # (pts, VideoFrame, t_in) waiting for tel
+        self._tel_by_pts: OrderedDict[int, dict] = OrderedDict()
+        self._waiting: deque[tuple[int | None, av.VideoFrame, float]] = deque()  # (pts, frame, t_in) waiting for tel
         self.tap = TelemetryTap(self._tap_tel)
         self.thread = threading.Thread(target=self._run, name=f"demux-{self.key}", daemon=True)
         self.thread.start()
@@ -164,7 +172,7 @@ class Source:
         return self.pipe.feed(chunk, block=block)
 
     def _tap_tel(self, pts: int, tel: dict) -> None:
-        self._tel[pts] = tel
+        self._tel_by_pts[pts] = tel
         if self.sid is None:
             self._set_sid(tel)
 
@@ -178,16 +186,15 @@ class Source:
             log.warning("%s: not an MPEG-TS stream (%s)", self.key, e)
             self.done.set()
             return
-        vstreams = [s for s in container.streams if s.type == "video"]
-        if not vstreams:
+        video = container.streams.video[0] if container.streams.video else None
+        if video is None:
             log.warning("%s: no video stream", self.key)
             self.done.set()
             return
-        v = vstreams[0]
-        v.thread_type = "NONE"  # frame threads add a frame of delay each
-        self.video = v.codec_context.name
+        video.thread_type = "NONE"  # frame threads add a frame of delay each
+        self.codec = video.codec_context.name
         log.info(
-            "%s: %s video, %d data stream(s)", self.key, self.video, sum(s.type == "data" for s in container.streams)
+            "%s: %s video, %d data stream(s)", self.key, self.codec, sum(s.type == "data" for s in container.streams)
         )
         try:
             for pkt in container.demux():
@@ -196,26 +203,26 @@ class Source:
                         tel = klv.decode_tel(bytes(pkt))
                         if tel is not None:
                             self._add_tel(pkt.pts, tel)
-                elif pkt.stream.index == v.index:
+                elif pkt.stream.index == video.index:
                     t_in = time.time()
                     try:
-                        frames = pkt.decode()
-                    except av.error.FFmpegError:
+                        frames = video.decode(pkt)
+                    except FFmpegError:
                         self.decode_errors += 1
                         continue
                     for frame in frames:
-                        self._pending.append((frame.pts, frame, t_in))
+                        self._waiting.append((frame.pts, frame, t_in))
                     self._match()
             try:
-                for frame in v.decode(None):
-                    self._pending.append((frame.pts, frame, time.time()))
-            except av.error.FFmpegError:
+                for frame in video.decode(None):
+                    self._waiting.append((frame.pts, frame, time.time()))
+            except FFmpegError:
                 pass
-            while self._pending:
-                n = len(self._pending)
+            while self._waiting:
+                n = len(self._waiting)
                 self._match()
-                if len(self._pending) == n:  # no telemetry for the head frame: drop it
-                    self._pending.popleft()
+                if len(self._waiting) == n:  # no telemetry for the head frame: drop it
+                    self._waiting.popleft()
                     self.unpaired += 1
         except Exception:
             log.exception("%s: demux stopped", self.key)
@@ -243,25 +250,24 @@ class Source:
             self.on_sid(self)
 
     def _add_tel(self, pts: int, tel: dict) -> None:
-        """The demuxer's copy of a tel packet: late, or the only one if the tap could not read it."""
-        self._tel.setdefault(pts, tel)
-        while len(self._tel) > 240:
-            self._tel.popitem(last=False)
+        self._tel_by_pts.setdefault(pts, tel)
+        while len(self._tel_by_pts) > 240:
+            self._tel_by_pts.popitem(last=False)
         if self.sid is None:
             self._set_sid(tel)
         self._match()
 
     def _match(self) -> None:
-        while self._pending:
-            pts, frame, t_in = self._pending[0]
-            tel = self._tel.pop(pts, None)
+        while self._waiting:
+            pts, frame, t_in = self._waiting[0]
+            tel = None if pts is None else self._tel_by_pts.pop(pts, None)
             if tel is None:
-                if len(self._pending) <= 8:  # give a late tel packet a few frames
+                if len(self._waiting) <= 8:  # give a late tel packet a few frames
                     return
-                self._pending.popleft()
+                self._waiting.popleft()
                 self.unpaired += 1
                 continue
-            self._pending.popleft()
+            self._waiting.popleft()
             self._emit(frame, tel, t_in)
 
     def _emit(self, frame: av.VideoFrame, tel: dict, t_in: float) -> None:
@@ -282,7 +288,7 @@ class Source:
             "kind": self.kind,
             "wid": self.wid,
             "mission": self.joined[0] if self.joined else None,
-            "video": self.video,
+            "video": self.codec,
             "size": self.size,
             "frames": self.frames,
             "fps_avg": round(self.frames / age, 1),
