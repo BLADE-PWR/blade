@@ -12,8 +12,10 @@ import logging
 import time
 from collections import deque
 from contextlib import asynccontextmanager
+from typing import Any
 
 from fastapi import FastAPI, HTTPException
+from nats.aio.msg import Msg
 
 from blade_common import ports
 from blade_common.bus import close, connect, decode, publish
@@ -51,7 +53,6 @@ class Engine:
         return time.time() if self.clock is None else self.clock
 
     def clear_now(self, keys: list[str]) -> list[Alert]:
-        """Clear these alerts at once, without waiting CLEAR_AFTER_S."""
         out = []
         for key in keys:
             a = self.active.pop(key)
@@ -76,7 +77,6 @@ class Engine:
         self.ws.motion = motion
 
     def step(self, t: float) -> list[Alert]:
-        """Run every enabled rule; -> alerts raised or cleared now."""
         self.ws.events = [e for e in self.ws.events if t - e["t"] < 30]
         self.ws.gone = {k: v for k, v in self.ws.gone.items() if t - v["last"] < GONE_KEEP_S}
         try:
@@ -138,7 +138,7 @@ sid_wid: dict[str, str] = {}
 missions: dict[str, str] = {}  # live wid -> its mission's name
 rules_by_mission: dict[str, dict] = {}  # rules set for a live mission: every world of it, also later ones, uses them
 ended: set[str] = set()  # worlds ingest ended: messages still on their way for them are dropped
-state: dict = {"nc": None}
+state: dict[str, Any] = {}  # set at startup
 
 
 def engine(wid: str) -> Engine:
@@ -149,8 +149,7 @@ def engine(wid: str) -> Engine:
     return engines[wid]
 
 
-async def on_world_info(msg) -> None:
-    """A world started (a live one belongs to a mission, whose rules it takes) or ended (dropped)."""
+async def on_world_info(msg: Msg) -> None:
     env, _ = decode(msg)
     w = env.data
     wid = w["wid"]
@@ -176,11 +175,12 @@ async def send_alerts(wid: str, alerts: list[Alert], t0: float) -> None:
 
 
 async def send_clusters(wid: str, eng: Engine, t0: float) -> None:
-    data = ClustersData(clusters=eng.ws.groups, t=eng.clock).model_dump(exclude_none=True)
+    data = ClustersData.model_validate({"clusters": eng.ws.groups, "t": eng.clock}).model_dump(exclude_none=True)
     await publish(state["nc"], f"clusters.{wid}", Envelope(wid=wid, ts={"decision": [t0, time.time()]}, data=data))
 
 
-async def on_objects(msg) -> None:
+async def on_objects(msg: Msg) -> None:
+    """An alert whose objects were all forgotten clears at once."""
     env, _ = decode(msg)
     wid = msg.subject.split(".")[1]
     if wid in ended:
@@ -205,21 +205,21 @@ async def on_objects(msg) -> None:
             await send_alerts(wid, cleared, time.time())
 
 
-async def on_events(msg) -> None:
+async def on_events(msg: Msg) -> None:
     env, _ = decode(msg)
     wid = msg.subject.split(".")[1]
     if wid not in ended:
         engine(wid).ws.events.extend(env.data.get("events", []))
 
 
-async def on_geo(msg) -> None:
+async def on_geo(msg: Msg) -> None:
     env, _ = decode(msg)
-    wid = env.wid
-    if wid in ended:
+    sid, wid = env.sid, env.wid
+    if not sid or not wid or wid in ended:
         return
-    sid_wid[env.sid] = wid
+    sid_wid[sid] = wid
     eng = engine(wid)
-    eng.ws.cameras[env.sid] = {"gsd_m": env.data.get("gsd_m"), "centre": env.data.get("centre"), "t": eng.now()}
+    eng.ws.cameras[sid] = {"gsd_m": env.data.get("gsd_m"), "centre": env.data.get("centre"), "t": eng.now()}
 
 
 async def loop() -> None:
@@ -263,6 +263,7 @@ async def get_rules(wid: str):
 
 @app.put("/worlds/{wid}/rules")
 async def put_rules(wid: str, body: dict):
+    """For a live world this applies to its whole mission, also to later worlds."""
     eng = engine(wid)
     for name, params in body.items():
         if name not in RULES:

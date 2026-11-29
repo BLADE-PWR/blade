@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Detector anchor error in pixels, against sim truth projected into the image.
-uv run python tools/pixel_error.py recordings/<id> [--step 10]"""
+"""Detector anchor error in pixels, against sim truth projected into the image, for one segment of a recording.
+uv run python tools/pixel_error.py recordings/<id>/<drone>/000 [--step 10]"""
 
 from __future__ import annotations
 
@@ -20,34 +20,35 @@ from blade_georef.project import anchor
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("recording", type=Path)
+    ap.add_argument("segment", type=Path, help="a segment folder: stream.ts and truth.jsonl")
     ap.add_argument("--model", type=Path, default=Path("models/arma_detector_v1"))
     ap.add_argument("--step", type=int, default=10, help="run the detector on every Nth frame")
     args = ap.parse_args()
 
     pkg = ModelPackage.load(args.model)
-    gt = {}
-    for line in open(args.recording / "truth.jsonl"):
+    truth = {}
+    for line in open(args.segment / "truth.jsonl"):
         r = json.loads(line)
         if r["kind"] == "truth":
-            gt[r["rec"]["frame"]] = r["rec"]["objs"]
-    gt_frames = np.array(sorted(gt))
+            truth[r["rec"]["frame"]] = r["rec"]["objs"]
+    truth_frames = np.array(sorted(truth))
 
     err = defaultdict(list)  # cls -> [(dx, dy, box_h)]
     tel, n = None, 0
-    with av.open(str(args.recording / "stream.ts")) as c:
+    with av.open(str(args.segment / "stream.ts")) as c:
+        video = c.streams.video[0]
         for pkt in c.demux():
             if pkt.stream.type == "data" and pkt.size:
                 tel = klv.decode_tel(bytes(pkt)) or tel
                 continue
             if pkt.stream.type != "video" or tel is None:
                 continue
-            for frame in pkt.decode():
+            for frame in video.decode(pkt):
                 n += 1
                 if n % args.step:
                     continue
-                k = gt_frames[max(np.searchsorted(gt_frames, tel["frame"], "right") - 1, 0)]
-                measure(pkg, frame.to_ndarray(format="bgr24"), tel, gt[k], err)
+                k = truth_frames[max(np.searchsorted(truth_frames, tel["frame"], "right") - 1, 0)]
+                measure(pkg, frame.to_ndarray(format="bgr24"), tel, truth[k], err)
 
     print(
         f"{'class':18s} {'n':>5s} {'median px':>10s} {'p90 px':>8s} {'bias dx,dy':>12s} "
@@ -63,7 +64,7 @@ def main() -> None:
         )
 
 
-def measure(pkg, img, tel, objs, err) -> None:
+def measure(pkg: ModelPackage, img: np.ndarray, tel: dict, objs: list[dict], err: dict) -> None:
     cam = Camera(tel)
     pos = np.array([o["pos_asl"] for o in objs], float)
     is_soldier = np.array([bool(o.get("stance")) for o in objs])  # vehicles have no stance

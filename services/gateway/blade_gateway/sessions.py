@@ -12,6 +12,7 @@ import uuid
 from collections import Counter
 
 import httpx
+from nats.aio.client import Client as NATS
 from pydantic import BaseModel
 
 from blade_common.bus import kv_read
@@ -55,7 +56,7 @@ class Session(SessionSpec):
 class Orchestrator:
     def __init__(self, urls: dict[str, str]):
         self.urls = urls
-        self.nc = None
+        self.nc: NATS | None = None
         self.sessions: dict[str, Session] = {}
         self.viewers: Counter[str] = Counter()  # session id -> open WebSockets
         self.idle_since: dict[str, float] = {}  # session id -> when its last viewer left (or it was created)
@@ -67,7 +68,7 @@ class Orchestrator:
 
     async def _call(
         self, client: httpx.AsyncClient, s: Session, method: str, svc: str, path: str, ok404: bool = False, **kw
-    ):
+    ) -> httpx.Response | None:
         try:
             r = await client.request(method, f"{self.urls[svc]}{path}", **kw)
             if r.status_code >= 400 and not (ok404 and r.status_code == 404):
@@ -78,7 +79,8 @@ class Orchestrator:
             return None
 
     async def detectors(self) -> tuple[dict[str, dict], dict[str, dict]]:
-        """Live detector replicas and the current stream assignments."""
+        if self.nc is None:
+            return {}, {}
         js = self.nc.jetstream()
 
         async def read(bucket: str) -> dict[str, dict]:
@@ -92,9 +94,8 @@ class Orchestrator:
         return {k: v for k, v in live.items() if t - v.get("t", 0) < 6}, assign
 
     async def assign(self, s: Session) -> None:
-        """Each stream to the replica with the fewest assigned streams; the model goes with it."""
         live, assign = await self.detectors()
-        if not live:
+        if not live or self.nc is None:
             s.errors.append("no detector replica has reported in; streams use the default model")
             return
         load = {k: 0 for k in live}
@@ -153,7 +154,7 @@ class Orchestrator:
         self.idle_since.pop(s.id, None)
 
     async def unwatched(self, s: Session) -> None:
-        """A viewer left: if it was the last one, pause the replays; the next viewer resumes them by hand."""
+        """When the last viewer leaves, the replays pause."""
         self.viewers[s.id] -= 1
         if self.viewers[s.id] or s.id not in self.sessions:
             return
@@ -162,7 +163,6 @@ class Orchestrator:
                 await self._call(c, s, "PATCH", "sessions", f"/replays/{wid}", json={"paused": True})
 
     async def reap(self, now: float, idle_s: float) -> None:
-        """Delete the sessions nobody has watched for idle_s."""
         for s in list(self.sessions.values()):
             if self.viewers[s.id]:
                 self.idle_since.pop(s.id, None)

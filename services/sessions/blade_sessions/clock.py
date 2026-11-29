@@ -53,7 +53,7 @@ class ReplayClock:
             self.seek(0.0)
 
     def seek(self, t: float) -> None:
-        """Jump to t; at the end it also plays on from there, like a player."""
+        """At the end it plays on from there, like a player."""
         if self.at_end:
             self.paused = self.at_end = False
         self._pos0, self._t0 = min(max(t, 0.0), self.duration_s), time.monotonic()
@@ -68,18 +68,16 @@ class ReplayClock:
         self._notify()
 
     def stepped_to(self, t: float) -> None:
-        """A track sent frames up to t on a step: the paused position follows the furthest track."""
+        """The paused position follows the furthest track."""
         if self.paused:
             self._pos0 = max(self._pos0, min(t, self.duration_s))
 
     def end(self) -> None:
-        """The end was reached without loop: paused there."""
         self._pos0, self.paused, self.at_end = self.duration_s, True, True
         self._notify()
 
     async def wait_until(self, t: float, generation: int, steps: int | None = None) -> str:
-        """Wait until the position reaches t. -> "reached", "jumped" (a seek or loop since generation), or "step"
-        (more frames asked for than steps: only for a caller that passes steps)."""
+        """Returns "reached", "jumped" (seek or loop) or "step"."""
         while True:
             if self.generation != generation:
                 return "jumped"
@@ -96,6 +94,5 @@ class ReplayClock:
                 pass
 
     async def jumped(self, generation: int) -> None:
-        """Wait for the next seek or loop."""
         while self.generation == generation:
             await self._changed.wait()

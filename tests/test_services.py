@@ -131,7 +131,11 @@ def test_oracle_box_contains_object(pkg):
         half = [1.8, 3.5, 1.3] if cls == "tank" else [0.3, 0.3, 0.9]
         o.on_spawn("s", {"id": k + 1, "cls": cls, "bbox_min": [-v for v in half], "bbox_max": half})
     o.on_truth(
-        "s", {"frame": 5, "objs": [{"id": i, "pos_asl": p, "dir_deg": 30.0, "stance": st} for i, _, st, p in objs]}
+        "s",
+        {
+            "frame": 5,
+            "objs": [{"id": i, "cls": c, "pos_asl": p, "dir_deg": 30.0, "stance": st} for i, c, st, p in objs],
+        },
     )
     tel = look_at_tel(pkg.terrain, CENTRE, 6)
     dets = o.detect("s", tel)

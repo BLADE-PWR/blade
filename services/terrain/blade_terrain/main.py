@@ -49,7 +49,7 @@ class Ortho:
 
 
 def read_orthos(d: Path) -> dict[float, list[Ortho]]:
-    """Every <png> + <pgw> under d, grouped by m/px. Rotated or non-square pixels are skipped."""
+    """Rotated images and non-square pixels are skipped."""
     levels: dict[float, list[Ortho]] = {}
     for png in sorted(d.rglob("*.png")):
         wf = png.with_suffix(".pgw")
@@ -72,9 +72,16 @@ def chunk_rgb(path: Path) -> Image.Image:
 
 
 def ortho_crop(
-    levels: dict[float, list[Ortho]], x0: float, y0: float, x1: float, y1: float, w: int, h: int, fill=(40, 40, 40)
+    levels: dict[float, list[Ortho]],
+    x0: float,
+    y0: float,
+    x1: float,
+    y1: float,
+    w: int,
+    h: int,
+    fill: tuple[int, int, int] = (40, 40, 40),
 ) -> tuple[Image.Image, float] | None:
-    """w x h picture of [x0, x1] x [y0, y1] from the best level, or None if no image touches the area."""
+    """Uses the coarsest level still as fine as the picture needs."""
     usable = {m: hit for m, os_ in levels.items() if (hit := [o for o in os_ if o.touches(x0, y0, x1, y1)])}
     if not usable:
         return None
@@ -106,7 +113,6 @@ def package(mid: str) -> MapPackage:
 
 
 def hillshade(dem: np.ndarray, cell: float) -> np.ndarray:
-    """DEM (row 0 = north) -> coloured RGB uint8 relief, lit from the north-west."""
     gy, gx = np.gradient(dem.astype(np.float32), cell)
     light = np.array([-0.5, 0.5, 0.7]) / np.linalg.norm([-0.5, 0.5, 0.7])
     shade = np.clip((-gx * light[0] + gy * light[1] + light[2]) / np.sqrt(gx**2 + gy**2 + 1), 0, 1)

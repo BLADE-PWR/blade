@@ -25,7 +25,7 @@ world time.
 
 | | Subject |
 |---|---|
-| subscribes | `truth.<sid>`, `registry.<sid>`, `geo.<sid>`, `world.<wid>.objects` |
+| subscribes | `truth.<sid>` (each unit's class is in its truth object), `geo.<sid>`, `world.<wid>.objects` |
 | subscribes | `worlds.<wid>`: an `ended` world is dropped and its CSV closed |
 | publishes | `eval.<wid>`: current numbers (`groups`, `prediction` per group, `hidden_count`), twice a second while the world's clock runs |
 

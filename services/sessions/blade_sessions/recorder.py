@@ -14,6 +14,11 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
+from typing import BinaryIO, TextIO
+
+from nats.aio.msg import Msg
+from nats.js import JetStreamContext
+from nats.js.kv import KeyValue
 
 from blade_common.bus import decode, kv_read
 
@@ -26,9 +31,9 @@ log = logging.getLogger("sessions.recorder")
 class Segment:
     dir: Path
     src: str  # the ingest source key its bytes came from: another one is another MPEG-TS stream
-    ts: object
-    index: object
-    truth: object
+    ts: BinaryIO
+    index: TextIO
+    truth: TextIO
     bytes: int = 0
     truth_n: int = 0
 
@@ -51,14 +56,14 @@ class Mission:
     mission: str
     map: str
     started: float
-    last: float = field(default_factory=time.time)  # wall time of its last chunk
+    last: float = field(default_factory=time.time)  # when its last chunk arrived, epoch s
     current: dict[str, Segment] = field(default_factory=dict)  # sid -> the segment its bytes go to now
     names: dict[str, str] = field(default_factory=dict)  # sid -> drone name
     bytes: int = 0
 
 
 def _names(*names: str | None) -> str:
-    """ "arma-live1", "uav 1" -> "arma-live1_uav_1": a folder name from the names people typed"""
+    """e.g. "uav 1" -> "uav_1"."""
     return "_".join(re.sub(r"[^\w.-]+", "_", n) for n in names if n)
 
 
@@ -69,12 +74,11 @@ class Recorder:
         self.idle_s = idle_s  # a world not heard of this long is finalized anyway (ingest restarted without ending it)
         self.missions: dict[str, Mission] = {}  # wid -> its recording
         self.wanted: dict[str, bool] = {}  # per-sid override of record_all
-        self.kv = None
-        self.js = None
+        self.kv: KeyValue | None = None  # the spawn registry
+        self.js: JetStreamContext | None = None
         self.closing = False
 
     def recover(self) -> list[str]:
-        """Finalize recordings a crash left open; remove the ones too small to keep."""
         done = []
         for d in sorted(self.root.iterdir() if self.root.exists() else []):
             m = d / "manifest.json"
@@ -92,7 +96,7 @@ class Recorder:
         return done
 
     async def close(self) -> None:
-        """Stop for good: bytes ingest flushes at shutdown must not open new recordings."""
+        """Bytes ingest flushes at shutdown must not open new recordings."""
         self.closing = True
         for wid in list(self.missions):
             await self.finish(wid)
@@ -157,7 +161,7 @@ class Recorder:
         seg.truth.write(json.dumps({"kind": kind, "t": t, "rec": rec}, separators=(",", ":")) + "\n")
         seg.truth_n += 1
 
-    async def on_raw(self, msg) -> None:
+    async def on_raw(self, msg: Msg) -> None:
         sid = msg.subject.split(".", 1)[1]
         h = msg.headers or {}
         wid = h.get("wid")
@@ -177,22 +181,21 @@ class Recorder:
         m.bytes += len(msg.data)
         m.last = time.time()
 
-    async def on_truth(self, msg) -> None:
+    async def on_truth(self, msg: Msg) -> None:
         env, _ = decode(msg)
         m = self.missions.get(env.wid or "")
         seg = m.current.get(env.sid or "") if m else None
         if seg is None:
             return
         kind = {"truth": "truth", "registry": "spawn", "events": "event"}[msg.subject.split(".", 1)[0]]
-        self._truth(seg, kind, env.ts.get("truth_recv", time.time()), env.data)
+        self._truth(seg, kind, env.stamp_s("truth_recv") or time.time(), env.data)
 
-    async def on_world_info(self, msg) -> None:
+    async def on_world_info(self, msg: Msg) -> None:
         env, _ = decode(msg)
         if env.data.get("ended"):
             await self.finish(env.data["wid"])
 
     async def stop(self, sid: str) -> None:
-        """Stop recording one drone (recording turned off for it); its mission goes on."""
         for m in self.missions.values():
             seg = m.current.pop(sid, None)
             if seg is not None:

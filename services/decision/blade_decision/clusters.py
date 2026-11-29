@@ -6,6 +6,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
+from blade_common.contracts import Vec2
 from blade_common.util import near_groups
 
 PAD_M = 20.0  # m, the outline reaches this far around the outermost objects (so one object has an area too)
@@ -19,23 +20,23 @@ class Params:
     max_age_s: float = 60.0  # stale objects count as long as this since they were last seen
 
 
-def mean_vel(vels: list[tuple[float, float]]) -> tuple[float, float] | None:
+def mean_vel(vels: list[Vec2]) -> Vec2 | None:
     return (sum(v[0] for v in vels) / len(vels), sum(v[1] for v in vels) / len(vels)) if vels else None
 
 
 def same_group(a: set[str], b: set[str]) -> bool:
-    """A group whose members changed a little is the same group: at least half of the larger one is shared."""
+    """Same group if at least half of the larger one is shared."""
     return len(a & b) * 2 >= max(len(a), len(b))
 
 
-def convex_hull(pts: list[tuple[float, float]]) -> list[tuple[float, float]]:
-    """Andrew's monotone chain, counter-clockwise."""
+def convex_hull(pts: list[Vec2]) -> list[Vec2]:
+    """Counter-clockwise (Andrew's monotone chain)."""
     pts = sorted(set(pts))
     if len(pts) < 3:
         return pts
 
-    def half(points):
-        out: list[tuple[float, float]] = []
+    def half(points: list[Vec2]) -> list[Vec2]:
+        out: list[Vec2] = []
         for p in points:
             while (
                 len(out) >= 2
@@ -46,14 +47,14 @@ def convex_hull(pts: list[tuple[float, float]]) -> list[tuple[float, float]]:
             out.append(p)
         return out[:-1]
 
-    return half(pts) + half(reversed(pts))
+    return half(pts) + half(pts[::-1])
 
 
-def area(poly: list[tuple[float, float]]) -> float:
+def area(poly: list[Vec2]) -> float:
     return abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(poly, poly[1:] + poly[:1]))) / 2
 
 
-def outline(xys: list[tuple[float, float]]) -> list[tuple[float, float]]:
+def outline(xys: list[Vec2]) -> list[Vec2]:
     ring = [
         (PAD_M * math.cos(2 * math.pi * k / PAD_POINTS), PAD_M * math.sin(2 * math.pi * k / PAD_POINTS))
         for k in range(PAD_POINTS)
@@ -81,6 +82,8 @@ def describe(cid: str, members: list[dict]) -> dict:
 
 @dataclass
 class Grouper:
+    """Keeps a group's id while its members change a little."""
+
     params: Params = field(default_factory=Params)
     prev: dict[str, set[str]] = field(default_factory=dict)  # cid -> members at the last update
     made: int = 0  # group ids given so far

@@ -13,6 +13,7 @@ import json
 import logging
 import socket
 import time
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -61,15 +62,15 @@ class Track:
         return self.times[self._chunk_at(byte)]
 
     def _byte_at(self, t: float) -> int:
-        """The chunk playing at mission time t, the first one before the track starts (the end once it is over)."""
         rel = t - self.start_s
         if rel > self.times[-1]:
             return self.size
         return self.offsets[max(bisect.bisect_right(self.times, rel) - 1, 0)]
 
-    async def body(self, clock: ReplayClock, send_truth, segments: list[Track] | None = None):
-        """The segment's bytes as the clock reaches them; it ends when the clock jumps to another of the drone's
-        segments (segments, in order), or when it is done and another one follows."""
+    async def body(
+        self, clock: ReplayClock, send_truth: Callable[[str, dict], None], segments: list[Track] | None = None
+    ) -> AsyncIterator[bytes]:
+        """Ends when the clock jumps to another segment or this one is done."""
         segments = segments or [self]
         f = open(self.dir / "stream.ts", "rb")
 
@@ -77,14 +78,14 @@ class Track:
             f.seek(a)
             return f.read(b - a)
 
-        j = 0
+        next_truth = 0  # index into self.truth
 
         def truth_until(rel: float) -> None:
-            nonlocal j
-            while j < len(self.truth) and self.truth[j]["t"] <= rel:
-                if self.truth[j]["kind"] != "spawn":
-                    send_truth(self.sid, self.truth[j])
-                j += 1
+            nonlocal next_truth
+            while next_truth < len(self.truth) and self.truth[next_truth]["t"] <= rel:
+                if self.truth[next_truth]["kind"] != "spawn":
+                    send_truth(self.sid, self.truth[next_truth])
+                next_truth += 1
 
         try:
             while True:  # once per jump (the start, a seek, a loop)
@@ -92,10 +93,10 @@ class Track:
                 if segment_at(segments, clock.position()) is not self:
                     return  # the jump went to another segment: its own push
                 byte = self._byte_at(clock.position())
-                for r in self.truth:  # every spawn first, before any gt mentions it
+                for r in self.truth:  # every spawn first, before any truth record mentions it
                     if r["kind"] == "spawn":
                         send_truth(self.sid, r)
-                j = bisect.bisect_left(self.truth_times, self._time_at(byte))
+                next_truth = bisect.bisect_left(self.truth_times, self._time_at(byte))
                 self.steps = clock.steps
                 while byte < self.size:
                     if self.steps != clock.steps:  # paused, and frames asked for: send this track's next ones
@@ -133,7 +134,6 @@ class Track:
 
 
 def segment_at(segments: list[Track], t: float) -> Track | None:
-    """The drone's segment for mission time t: the one playing then, else the next one; None after its last."""
     return next((s for s in segments if t <= s.end_s), None)
 
 
@@ -231,7 +231,7 @@ class Replay:
             log.debug("truth send: %s", e)
 
     async def _conduct(self) -> None:
-        """The end of the timeline: go round with loop, else wait there paused like a player."""
+        """Loops, or pauses at the end like a player."""
         c = self.clock
         while True:
             gen = c.generation
@@ -245,7 +245,6 @@ class Replay:
                 await c.jumped(gen)
 
     async def _push(self, segments: list[Track]) -> None:
-        """One drone: each of its segments in a push of its own, the one the clock is at or comes to next."""
         c, first = self.clock, segments[0]
         url = f"{self.ingest_url}/push/{first.sid}"
         seg = segment_at(segments, c.position())

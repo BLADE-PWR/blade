@@ -13,6 +13,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from typing import IO, Any
 
 ROOT = Path(__file__).resolve().parents[1]
 SERVICES = ["ingest", "sessions", "detector", "georef", "world", "evaluator", "decision", "terrain", "gateway"]
@@ -25,7 +26,7 @@ def port_open(port: int) -> bool:
         return s.connect_ex(("127.0.0.1", port)) == 0
 
 
-def pump(name: str, color: str, stream) -> None:
+def pump(name: str, color: str, stream: IO[bytes]) -> None:
     for line in iter(stream.readline, b""):
         text = line.decode(errors="replace").rstrip()
         if "objc[" in text and "implemented in both" in text:
@@ -35,7 +36,9 @@ def pump(name: str, color: str, stream) -> None:
 
 # Children get their own process group, so Ctrl+C reaches only this script, which then stops them in order:
 # services first, NATS last (start_new_session does that on Linux and macOS, but Windows ignores it).
-OWN_GROUP = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
+OWN_GROUP: dict[str, Any] = (
+    {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
+)
 
 
 def main() -> int:
@@ -106,9 +109,10 @@ def main() -> int:
                 )
             )
     for i, (name, p) in enumerate(procs):
+        assert p.stdout is not None  # every child is started with stdout=PIPE
         threading.Thread(target=pump, args=(name, COLORS[i % len(COLORS)], p.stdout), daemon=True).start()
 
-    def stop(*_):
+    def stop(*_args: object) -> None:
         for _, p in reversed(procs):
             if p.poll() is None:
                 p.send_signal(signal.CTRL_BREAK_EVENT if os.name == "nt" else signal.SIGINT)  # a clean shutdown

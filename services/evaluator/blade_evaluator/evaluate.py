@@ -8,9 +8,13 @@ from __future__ import annotations
 
 import math
 from collections import OrderedDict, defaultdict, deque
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Any, NamedTuple
 
 import numpy as np
 
+from blade_common.contracts import Vec2
 from blade_common.util import inside, near_groups
 
 GATE_M = {"soldier": 10.0, "tank": 20.0, "military_vehicle": 20.0}
@@ -31,33 +35,66 @@ HIDDEN_LINK_M = 30.0  # as the frontend's badges: hidden objects this close, dir
 HIDDEN_MIN = 2  # objects in a badge
 
 
-def match(truth: list[tuple], est: list[tuple]) -> tuple[list[tuple], set, set]:
-    """truth [(tid, grp, (x, y))], est [(key, grp, (x, y))] -> pairs [(tid, key, err)], unmatched truth / est"""
+class Placed(NamedTuple):
+    key: Any
+    grp: str
+    xy: Vec2
+
+
+class Pair(NamedTuple):
+    truth_key: Any
+    est_key: Any
+    err: float  # m
+
+
+@dataclass
+class _DuePrediction:
+    due: float  # world time the prediction is for
+    tid: int
+    grp: str
+    oid: str
+    predicted: Vec2
+    last_seen: Vec2
+
+
+@dataclass
+class PredictionCheck:
+    grp: str
+    tid: int
+    oid: str
+    pred_err: float  # m
+    still_err: float  # m
+    true_xy: Vec2
+    predicted: Vec2
+
+
+def match(truth: list[Placed], est: list[Placed]) -> tuple[list[Pair], set[int], set[int]]:
+    """Nearest pairs first, same group, within GATE_M."""
     cands = []
-    for ti, (_, tg, txy) in enumerate(truth):
-        for ei, (_, eg, exy) in enumerate(est):
-            if tg == eg:
-                d = math.dist(txy, exy)
-                if d <= GATE_M.get(tg, 15.0):
+    for ti, t in enumerate(truth):
+        for ei, e in enumerate(est):
+            if t.grp == e.grp:
+                d = math.dist(t.xy, e.xy)
+                if d <= GATE_M.get(t.grp, 15.0):
                     cands.append((d, ti, ei))
     used_t, used_e, pairs = set(), set(), []
     for d, ti, ei in sorted(cands):
         if ti not in used_t and ei not in used_e:
             used_t.add(ti)
             used_e.add(ei)
-            pairs.append((truth[ti][0], est[ei][0], d))
+            pairs.append(Pair(truth[ti].key, est[ei].key, d))
     return pairs, set(range(len(truth))) - used_t, set(range(len(est))) - used_e
 
 
-def cep(errs) -> tuple[float | None, float | None]:
+def cep(errs: Sequence[float]) -> tuple[float | None, float | None]:
     if not len(errs):
         return None, None
     c50, c90 = np.percentile(np.asarray(errs, dtype=float), [50, 90])
     return round(float(c50), 2), round(float(c90), 2)
 
 
-def count_stats(diffs) -> dict:
-    """Badge count minus true count, per sample -> share exact, share off by at most one, mean (+: too many)."""
+def count_stats(diffs: Sequence[float]) -> dict:
+    """Share exact, share off by at most one, and mean of badge count minus true count."""
     n = len(diffs)
     if not n:
         return {"n": 0}
@@ -69,9 +106,8 @@ def count_stats(diffs) -> dict:
     }
 
 
-def hidden_badges(objs: list[dict], truth: list[tuple]) -> list[tuple]:
-    """The "~N hidden" badges of the map against truth [(x, y)] of the units not seen now:
-    -> [(objects in the badge, true units within HIDDEN_LINK_M of them)]"""
+def hidden_badges(objs: list[dict], truth: list[Vec2]) -> list[tuple[list[dict], int]]:
+    """The "~N hidden" badges, each with the true units near it."""
     hidden = [o for o in objs if o.get("state") == "stale" and o.get("hidden")]
     out = []
     for g in near_groups(hidden, HIDDEN_LINK_M):
@@ -82,37 +118,29 @@ def hidden_badges(objs: list[dict], truth: list[tuple]) -> list[tuple]:
 
 class StreamTruth:
     def __init__(self):
-        self.cls: dict[int, str] = {}
-        self.frames: OrderedDict[int, dict[int, tuple]] = OrderedDict()  # frame -> id -> (x, y)
+        self.frames: OrderedDict[int, list[Placed]] = OrderedDict()  # frame -> units of a group the detector has
         self.footprint: list | None = None
 
-    def spawn(self, rec: dict) -> None:
-        self.cls[int(rec["id"])] = rec.get("cls", "")
-
     def add_truth(self, rec: dict) -> None:
-        self.frames[int(rec["frame"])] = {
-            int(o["id"]): (float(o["pos_asl"][0]), float(o["pos_asl"][1])) for o in rec["objs"]
-        }
+        self.frames[int(rec["frame"])] = [
+            Placed(int(o["id"]), grp, (float(o["pos_asl"][0]), float(o["pos_asl"][1])))
+            for o in rec["objs"]
+            if (grp := TRUTH_GROUP.get(o.get("cls", "")))
+        ]
         while len(self.frames) > 120:
             self.frames.popitem(last=False)
 
-    def at(self, frame: int | None) -> dict[int, tuple] | None:
+    def known(self, frame: int | None = None) -> list[Placed]:
         if not self.frames:
-            return None
+            return []
         if frame is None:
             return next(reversed(self.frames.values()))
         best = max((f for f in self.frames if f <= frame), default=None)
-        return self.frames[best] if best is not None else None
+        return self.frames[best] if best is not None else []
 
-    def known(self, frame: int | None = None) -> list[tuple]:
-        """[(truth id, group, (x, y))] for every known object of a group the detector has, in view or not."""
-        objs = self.at(frame) or {}
-        return [(oid, grp, xy) for oid, xy in objs.items() if (grp := TRUTH_GROUP.get(self.cls.get(oid, "")))]
-
-    def in_view(self, frame: int | None = None) -> list[tuple]:
-        """known(frame), inside the latest footprint."""
+    def in_view(self, frame: int | None = None) -> list[Placed]:
         fp = self.footprint
-        return [t for t in self.known(frame) if inside(fp, *t[2])] if fp else []
+        return [u for u in self.known(frame) if inside(fp, *u.xy)] if fp else []
 
 
 class WorldEval:
@@ -122,7 +150,7 @@ class WorldEval:
         self.samples: dict[str, dict[str, deque]] = defaultdict(lambda: defaultdict(deque))  # level -> grp -> (t, err)
         self.totals: dict[str, dict[str, list]] = defaultdict(lambda: defaultdict(list))
         self.detect = defaultdict(lambda: [0, 0])  # grp -> [matched, in view], cumulative
-        self.pending: list[tuple] = []  # (due, truth id, grp, oid, predicted xy, last seen xy)
+        self.pending: list[_DuePrediction] = []
         self.predicted: dict[str, float] = {}  # oid -> `last` of its latest kept prediction
 
     def add(self, level: str, grp: str, err: float, t: float) -> None:
@@ -130,27 +158,25 @@ class WorldEval:
         self.totals[level][grp].append(err)
 
     def forecast(self, o: dict, tid: int) -> None:
-        """Keep the 30 s prediction of a world object matched to truth `tid`, to check when it is due."""
         p = next((p for p in o.get("pred") or [] if p["dt_s"] == PRED_S), None)
         if p is None or o["last"] - self.predicted.get(o["oid"], -math.inf) < PRED_EVERY_S:
             return
         self.predicted[o["oid"]] = o["last"]
-        self.pending.append((o["last"] + PRED_S, tid, o["grp"], o["oid"], tuple(p["xy"]), tuple(o["xy"])))
+        self.pending.append(_DuePrediction(o["last"] + PRED_S, tid, o["grp"], o["oid"], tuple(p["xy"]), tuple(o["xy"])))
 
-    def check(self, t: float, truth: dict[int, tuple]) -> list[tuple]:
-        """Scores the predictions due by t against truth {id: (x, y)} as `pred` and `still`.
-        -> [(grp, truth id, oid, pred err, still err, true xy, predicted xy)]"""
+    def check(self, t: float, truth: dict[int, Vec2]) -> list[PredictionCheck]:
         out, keep = [], []
-        for s in self.pending:
-            due, tid, grp, oid, pxy, lxy = s
-            if due > t:
-                keep.append(s)
-            elif t - due <= PRED_LATE_S and tid in truth:
-                txy = truth[tid]
-                perr, serr = math.dist(pxy, txy), math.dist(lxy, txy)
-                self.add("pred", grp, perr, t)
-                self.add("still", grp, serr, t)
-                out.append((grp, tid, oid, perr, serr, txy, pxy))
+        for p in self.pending:
+            if p.due > t:
+                keep.append(p)
+            elif t - p.due <= PRED_LATE_S and p.tid in truth:
+                txy = truth[p.tid]
+                check = PredictionCheck(
+                    p.grp, p.tid, p.oid, math.dist(p.predicted, txy), math.dist(p.last_seen, txy), txy, p.predicted
+                )
+                self.add("pred", p.grp, check.pred_err, t)
+                self.add("still", p.grp, check.still_err, t)
+                out.append(check)
         self.pending = keep
         return out
 
