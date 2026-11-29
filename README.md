@@ -112,6 +112,13 @@ Tests:
 uv run pytest
 ```
 
+Every check (ruff lint and format, pyright, the tests, and in `frontend/` the TypeScript check, Biome lint and
+format and the build), with a pass / fail summary at the end:
+```bash
+uv run python tools/check.py
+```
+Formatting is automatic: `uv run ruff format .` for Python, `npm run format` in `frontend/` for TypeScript.
+
 ## Map package
 
 To support a new map, export it with grad_meh in the game, then run these commands to build a map package in
@@ -134,7 +141,7 @@ contracts/   JSON Schema per bus subject (generated)
 libs/        common (envelope, NATS helpers, KLV), geometry (camera, terrain, sigma), frame_code, enhance
 services/    one folder per service, each with a README
 frontend/    operator web app (React + TypeScript, Vite); not part of the uv workspace
-tools/       dev.py, busmon.py, eval_report.py, pixel_error.py, world_score.py
+tools/       check.py, dev.py, busmon.py, eval_report.py, pixel_error.py, world_score.py
 models/      model packages (weights in Git LFS)
 maps/        map packages: altis, stratis (Git LFS)
 recordings/  one example recording (Git LFS); others are git-ignored
