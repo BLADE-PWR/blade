@@ -7,7 +7,7 @@ __pycache__/
 
 # Recordings: only the example one is tracked
 recordings/*
-!recordings/2026-11-29_101816_live_altis/
+!recordings/2026-11-29_114401_live_altis/
 
 state/
 *.pt
