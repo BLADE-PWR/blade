@@ -103,7 +103,7 @@ def main(argv: list[str] | None = None) -> int:
                     json.dumps({"kind": "spawn", "t": 0.0, "rec": {"id": oid, "cls": kind, "frame": tel["frame"]}})
                     + "\n"
                 )
-            row = {"id": oid, "pos_asl": pos, "dir_deg": 0.0, "vel": [0, 0, 0]}
+            row = {"id": oid, "cls": kind, "pos_asl": pos, "dir_deg": 0.0, "vel": [0, 0, 0]}
             if stance := STANCE.get(o.get("stance", "")):
                 row["stance"] = stance
             rows.append(row)
@@ -118,6 +118,7 @@ def main(argv: list[str] | None = None) -> int:
             + "\n"
         )
         bgr = np.ascontiguousarray(np.asarray(im)[:, :, ::-1])
+        assert writer is not None  # made with the first picture
         writer.write(bgr, tel, t0 + n)
         n += 1
     truth.close()
@@ -125,6 +126,8 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit("no usable pictures")
     writer.close()
     m = finalize_mission(args.out, {"source": "stills", "pictures": n, "dataset": str(args.dataset.resolve())})
+    if m is None:
+        raise SystemExit("nothing playable was written")
     print(f"{args.out}: {n} pictures ({skipped} skipped), {m['bytes'] / 1e6:.1f} MB, {len(spawned)} objects")
     return 0
 

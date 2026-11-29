@@ -11,6 +11,7 @@ import json
 import logging
 import shutil
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 import av
@@ -22,8 +23,8 @@ IMPORT_SEGMENT = "drone/000"
 
 
 def scan_ts(ts: Path) -> dict:
-    """Read a .ts without decoding: frame range, image size, scene, map, mission, drone, fps, duration, and a PTS
-    index."""
+    """Reads a .ts without decoding it. Returns its frame range, image size, scene, map, mission, drone, fps and
+    duration, and under "_pts_index" each video packet's (byte offset, s from the first)."""
     info: dict = {
         "frames": 0,
         "frame_first": None,
@@ -61,7 +62,7 @@ def scan_ts(ts: Path) -> dict:
                 pts_last = pkt.pts
                 if pkt.pos is not None and pkt.pos >= 0:
                     index.append((pkt.pos, (pkt.pts - pts0) / 90000.0))
-    dur = (pts_last - pts0) / 90000.0 if pts0 is not None else 0.0
+    dur = (pts_last - pts0) / 90000.0 if pts0 is not None and pts_last is not None else 0.0
     info["duration_s"] = round(dur, 3)
     info["fps"] = round((info["frames"] - 1) / dur, 2) if dur > 0 else None
     info["_pts_index"] = index
@@ -69,7 +70,7 @@ def scan_ts(ts: Path) -> dict:
 
 
 def _pes_key(pkt: bytes) -> bytes | None:
-    """The KLV key (first 16 payload bytes) of a TS packet that starts a PES."""
+    """Returns the KLV key (the first 16 payload bytes) of a TS packet that starts a PES, or None for another one."""
     i = 4 + (1 + pkt[4] if pkt[3] & 0x20 else 0)  # skip the adaptation field
     if pkt[i : i + 3] != b"\x00\x00\x01":
         return None
@@ -78,14 +79,15 @@ def _pes_key(pkt: bytes) -> bytes | None:
 
 
 def frame_ends(ts: Path) -> list[int]:
-    """Byte offset where each frame is complete: after its pad packet (TsWriter writes tel, video, pad)."""
+    """Returns the byte offset where each frame of a .ts is complete: after its pad packet (the uplink writes tel,
+    video, pad per frame)."""
     with av.open(str(ts)) as c:
         pids = [s.id for s in c.streams if s.type == "data"]
     if not pids:
         raise ValueError(f"{ts}: no telemetry stream")
     pid = pids[0]
     ends: list[int] = []
-    key, last = None, None
+    key, last = None, 0
     with open(ts, "rb") as f:
         off = 0
         while True:
@@ -105,7 +107,7 @@ def frame_ends(ts: Path) -> list[int]:
 
 
 def write_index_from_pts(rec_dir: Path, index: list[tuple[int, float]], size: int) -> None:
-    """index.jsonl for an imported recording: chunks between video packets, timed by PTS."""
+    """Writes index.jsonl for an imported stream: one chunk per video packet, timed by its PTS."""
     with open(rec_dir / "index.jsonl", "w") as f:
         offs = [0] + [o for o, _ in index[1:]] + [size]
         times = [t for _, t in index] or [0.0]
@@ -114,7 +116,7 @@ def write_index_from_pts(rec_dir: Path, index: list[tuple[int, float]], size: in
 
 
 def finalize(rec_dir: Path, extra: dict | None = None) -> dict:
-    """Write (or rewrite) manifest.json from what is in the folder."""
+    """Writes (or rewrites) a segment's manifest.json from what is in its folder, adding extra. Returns it."""
     ts = rec_dir / "stream.ts"
     info = scan_ts(ts)
     pts_index = info.pop("_pts_index")
@@ -136,11 +138,21 @@ def finalize(rec_dir: Path, extra: dict | None = None) -> dict:
     return manifest
 
 
+@dataclass
+class _Segment:
+    drone: str
+    folder: Path
+    manifest: dict
+    first_t: float  # receive time of its first chunk, epoch s
+    last_t: float
+
+
 def finalize_mission(mission_dir: Path, extra: dict | None = None) -> dict | None:
-    """Finalize every segment of a mission recording and write its manifest: each drone with where it and each of
+    """Finalizes every segment of a mission recording and writes its manifest: each drone with where it and each of
     its segments start on the mission's timeline (s from its first chunk). Segments with no playable video are
-    removed (a scrap under 1 MB) or left out; -> None, and the folder removed, if none is left."""
-    segs: list[tuple[str, Path, dict, float, float]] = []  # drone name, folder, manifest, first and last chunk time
+    removed (a scrap under 1 MB) or left out. Returns the manifest, or None (and the folder removed) when nothing
+    playable is left."""
+    segs: list[_Segment] = []
     for d in sorted(p.parent for p in mission_dir.glob("*/*/stream.ts")):
         size = (d / "stream.ts").stat().st_size
         try:
@@ -154,26 +166,26 @@ def finalize_mission(mission_dir: Path, extra: dict | None = None) -> dict | Non
                 log.warning("%s: could not finalize (%s), left out", d, e)
             continue
         if idx:
-            segs.append((m.get("drone") or d.parent.name, d, m, idx[0]["t"], idx[-1]["t"]))
+            segs.append(_Segment(m.get("drone") or d.parent.name, d, m, idx[0]["t"], idx[-1]["t"]))
     m_path = mission_dir / "manifest.json"
     old = json.loads(m_path.read_text()) if m_path.exists() else {}
     if not segs:
         log.info("%s: nothing playable, removed", mission_dir)
         shutil.rmtree(mission_dir, ignore_errors=True)
         return None
-    t0 = min(s[3] for s in segs)
+    t0 = min(s.first_t for s in segs)
     drones: dict[str, dict] = {}
-    for name, d, m, first, last in segs:
-        dr = drones.setdefault(name, {"name": name, "start_s": round(first - t0, 3), "segments": []})
+    for s in segs:
+        dr = drones.setdefault(s.drone, {"name": s.drone, "start_s": round(s.first_t - t0, 3), "segments": []})
         dr["segments"].append(
             {
-                "dir": d.relative_to(mission_dir).as_posix(),
-                "start_s": round(first - t0, 3),
-                "duration_s": round(last - first, 3),
-                "frames": m.get("frames", 0),
+                "dir": s.folder.relative_to(mission_dir).as_posix(),
+                "start_s": round(s.first_t - t0, 3),
+                "duration_s": round(s.last_t - s.first_t, 3),
+                "frames": s.manifest.get("frames", 0),
             }
         )
-    first_m, end = segs[0][2], max(s[4] for s in segs)
+    first_m, end = segs[0].manifest, max(s.last_t for s in segs)
     manifest = {
         **old,
         **(extra or {}),
@@ -185,9 +197,9 @@ def finalize_mission(mission_dir: Path, extra: dict | None = None) -> dict | Non
         "started": t0,
         "ended": end,
         "duration_s": round(end - t0, 3),
-        "frames": sum(s[2].get("frames", 0) for s in segs),
-        "bytes": sum(s[2].get("bytes", 0) for s in segs),
-        "has_truth": any(s[2].get("has_truth") for s in segs),
+        "frames": sum(s.manifest.get("frames", 0) for s in segs),
+        "bytes": sum(s.manifest.get("bytes", 0) for s in segs),
+        "has_truth": any(s.manifest.get("has_truth") for s in segs),
         "drones": list(drones.values()),
         "finalized": time.time(),
     }
@@ -201,15 +213,18 @@ def _jsonl(p: Path) -> list[dict]:
 
 
 def load_index(rec_dir: Path) -> list[dict]:
+    """Returns a segment's chunks: {o: byte offset, n: bytes, t: receive time}."""
     return _jsonl(rec_dir / "index.jsonl")
 
 
 def load_truth(rec_dir: Path) -> list[dict]:
+    """Returns a segment's sim truth records ({kind, t, rec}), none when it has no truth.jsonl."""
     p = rec_dir / "truth.jsonl"
     return _jsonl(p) if p.exists() else []
 
 
 def list_recordings(root: Path) -> list[dict]:
+    """Returns the manifest of every recording in root, except broken ones."""
     out = []
     for d in sorted(root.iterdir() if root.exists() else []):
         m = d / "manifest.json"

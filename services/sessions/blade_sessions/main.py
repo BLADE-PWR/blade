@@ -67,16 +67,19 @@ async def health():
 
 @app.get("/recordings")
 async def recordings():
+    """Returns every recording's manifest."""
     return list_recordings(ROOT)
 
 
 @app.get("/recordings/{rid}")
 async def recording(rid: str):
+    """Returns one recording's manifest."""
     return json.loads((_rec_dir(rid) / "manifest.json").read_text())
 
 
 @app.post("/recordings")
 async def upload(file: UploadFile, name: str | None = None):
+    """Imports a zip with a stream.ts (and its index.jsonl, truth.jsonl, if any) as a recording of one drone."""
     data = await file.read()
     try:
         z = zipfile.ZipFile(io.BytesIO(data))
@@ -100,6 +103,7 @@ class Register(BaseModel):
 
 @app.post("/recordings/register")
 async def register(body: Register):
+    """Links a folder on the server with a stream.ts in as a recording of one drone."""
     src = Path(body.path).expanduser().resolve()
     if not (src / "stream.ts").exists():
         raise HTTPException(400, f"{src} has no stream.ts")
@@ -113,6 +117,7 @@ async def register(body: Register):
 
 
 async def _finalize_import(d: Path) -> dict:
+    """Finalizes an imported recording. Returns its manifest; 400 when nothing in it plays."""
     manifest = await asyncio.to_thread(finalize_mission, d, {"source": "import"})
     if manifest is None:
         raise HTTPException(400, "no playable video in it")
@@ -121,6 +126,7 @@ async def _finalize_import(d: Path) -> dict:
 
 @app.get("/recording/active")
 async def active():
+    """Returns the recordings in progress and which drones are recorded."""
     return {"record_all": recorder.record_all, "overrides": recorder.wanted, "active": recorder.status()}
 
 
@@ -130,6 +136,7 @@ class RecordToggle(BaseModel):
 
 @app.put("/recording/{sid}")
 async def toggle(sid: str, body: RecordToggle):
+    """Turns recording on or off for one drone."""
     recorder.wanted[sid] = body.on
     if not body.on:
         await recorder.stop(sid)
@@ -156,6 +163,7 @@ class ReplayPatch(BaseModel):
 
 @app.post("/replays")
 async def start_replay(req: ReplayReq):
+    """Starts playing a recording into world req.wid, each drone under the sid req.sids gives it."""
     old = replays.get(req.wid)
     if old and old.state in ("starting", "playing", "paused"):
         raise HTTPException(409, f"{req.wid} is already playing")
@@ -194,6 +202,7 @@ async def list_replays():
 
 @app.patch("/replays/{wid}")
 async def patch_replay(wid: str, body: ReplayPatch):
+    """Changes a replay's playback: pause, speed, seek, step, loop."""
     r = replays.get(wid) or _404(wid)
     r.patch(body.paused, body.speed, body.seek_s, body.step, body.loop)
     return r.info()
@@ -201,6 +210,7 @@ async def patch_replay(wid: str, body: ReplayPatch):
 
 @app.delete("/replays/{wid}")
 async def stop_replay(wid: str):
+    """Stops a replay for good."""
     r = replays.pop(wid, None) or _404(wid)
     await r.stop()
     return r.info()

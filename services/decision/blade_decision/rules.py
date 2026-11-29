@@ -7,9 +7,10 @@ import math
 from collections import deque
 from dataclasses import dataclass, field
 
-from blade_common.util import inside
+from blade_common.contracts import Vec2
+from blade_common.util import inside, near_groups
 
-from .clusters import mean_vel, near_groups
+from .clusters import mean_vel
 
 VEHICLES = {"tank", "military_vehicle"}
 
@@ -28,7 +29,7 @@ DEFAULTS: dict[str, dict] = {
     "group_motion": {"enabled": True, "window_s": 10.0, "turn_deg": 40.0, "speedup": 1.5, "min_speed": 2.0},
 }
 MEMBER_KEYED = {"vehicle_group"}  # rules whose alert key is a member: the alert follows the group
-RECENT_S = 3.0  # s, the group's motion "now" is its mean over this long
+RECENT_S = 3.0  # the group's motion "now" is its mean over this long
 
 
 @dataclass
@@ -40,7 +41,7 @@ class Cue:
     explanation: str
     objects: list[str] = field(default_factory=list)
     confidence: float | None = None
-    xy: tuple[float, float] | None = None
+    xy: Vec2 | None = None
 
 
 @dataclass
@@ -54,7 +55,7 @@ class WorldState:
 
 
 def _conf(objs: list[dict]) -> float:
-    """More observations and a smaller sigma -> closer to 1."""
+    """Returns how sure the objects are, 0..1: more observations and a smaller sigma bring it closer to 1."""
     if not objs:
         return 0.0
     vals = [min(1.0, o.get("n_obs", 1) / 30) * (1 / (1 + (o.get("sigma_m") or 5) / 10)) for o in objs]
@@ -62,6 +63,7 @@ def _conf(objs: list[dict]) -> float:
 
 
 def vehicle_group(ws: WorldState, p: dict, t: float) -> list[Cue]:
+    """Returns a cue for each group of at least min_count active vehicles within radius_m of one another."""
     veh = [o for o in ws.objects.values() if o["grp"] in VEHICLES and o.get("state") == "active"]
     out = []
     for cluster in near_groups(veh, p["radius_m"]):
@@ -86,6 +88,7 @@ def vehicle_group(ws: WorldState, p: dict, t: float) -> list[Cue]:
 
 
 def lost_contact(ws: WorldState, p: dict, t: float) -> list[Cue]:
+    """Returns a cue for each well-observed object not seen for after_s."""
     out = []
     for o in list(ws.objects.values()) + list(ws.gone.values()):
         age = t - o["last"]
@@ -107,6 +110,7 @@ def lost_contact(ws: WorldState, p: dict, t: float) -> list[Cue]:
 
 
 def uncertain_position(ws: WorldState, p: dict, t: float) -> list[Cue]:
+    """Returns a cue for each active object whose expected error is over sigma_m."""
     out = []
     for o in ws.objects.values():
         s = o.get("sigma_m")
@@ -128,6 +132,7 @@ def uncertain_position(ws: WorldState, p: dict, t: float) -> list[Cue]:
 
 
 def infantry_resolution(ws: WorldState, p: dict, t: float) -> list[Cue]:
+    """Returns a cue for each camera whose ground resolution is too coarse to find soldiers reliably."""
     out = []
     for sid, cam in ws.cameras.items():
         g = cam.get("gsd_m")
@@ -150,6 +155,7 @@ def infantry_resolution(ws: WorldState, p: dict, t: float) -> list[Cue]:
 
 
 def explosion_near(ws: WorldState, p: dict, t: float) -> list[Cue]:
+    """Returns a cue for each recent explosion within radius_m of known objects."""
     out = []
     for e in ws.events:
         if e["kind"] != "explosion" or t - e["t"] > e.get("ttl_s", 5):
@@ -173,6 +179,7 @@ def explosion_near(ws: WorldState, p: dict, t: float) -> list[Cue]:
 
 
 def zone(ws: WorldState, p: dict, t: float) -> list[Cue]:
+    """Returns a cue for each object inside a marked area, or heading into one within eta_s."""
     out = []
     for z in p["zones"]:
         poly = z["polygon"]
@@ -217,31 +224,35 @@ def zone(ws: WorldState, p: dict, t: float) -> list[Cue]:
     return out
 
 
-def bearing(v: tuple[float, float]) -> float:
+def bearing(v: Vec2) -> float:
+    """Returns the compass bearing of a velocity, deg (0 north, 90 east)."""
     return math.degrees(math.atan2(v[0], v[1])) % 360
 
 
-def _by_object(samples: list[dict]) -> dict[str, tuple[float, float]]:
+def _by_object(samples: list[dict]) -> dict[str, Vec2]:
+    """Returns each object's mean velocity over the samples ({oid: velocity} each)."""
     seen: dict[str, list] = {}
     for sample in samples:
         for oid, v in sample.items():
             seen.setdefault(oid, []).append(v)
-    return {oid: mean_vel(vs) for oid, vs in seen.items()}
+    return {oid: v for oid, vs in seen.items() if (v := mean_vel(vs))}
 
 
 def group_motion(ws: WorldState, p: dict, t: float) -> list[Cue]:
-    """A group that turned or sped up: the mean motion of its members over the last RECENT_S against window_s ago.
-    Only members seen in both windows count, so objects joining or leaving do not look like a change."""
+    """Returns a cue for each group that turned or sped up: the mean motion of its members over the last RECENT_S
+    against window_s ago. Only members seen in both windows count, so objects joining or leaving do not look like a
+    change."""
     out = []
     for g in ws.groups:
         hist = ws.motion.get(g["cid"], ())
-        now = _by_object([v for s, v in hist if t - s <= RECENT_S])
-        before = _by_object([v for s, v in hist if p["window_s"] - RECENT_S <= t - s <= p["window_s"]])
-        both = now.keys() & before.keys()
-        if len(both) < min(2, len(g["objects"])):
+        now_by_obj = _by_object([v for s, v in hist if t - s <= RECENT_S])
+        before_by_obj = _by_object([v for s, v in hist if p["window_s"] - RECENT_S <= t - s <= p["window_s"]])
+        both = now_by_obj.keys() & before_by_obj.keys()
+        now = mean_vel([now_by_obj[o] for o in both])
+        before = mean_vel([before_by_obj[o] for o in both])
+        if now is None or before is None or len(both) < min(2, len(g["objects"])):
             continue
-        now, before = mean_vel([now[o] for o in both]), mean_vel([before[o] for o in both])
-        a, b = math.hypot(*before), math.hypot(*now)
+        a, b = math.hypot(*before), math.hypot(*now)  # speed then and now
         n = len(g["objects"])
         xy = tuple(g["centre"])
         if a >= p["min_speed"] and b >= p["min_speed"]:

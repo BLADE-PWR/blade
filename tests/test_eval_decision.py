@@ -2,7 +2,7 @@ import blade_decision.main as dm
 from blade_common.contracts import Envelope
 from blade_decision.clusters import Grouper, Params, area, outline
 from blade_decision.main import Engine
-from blade_evaluator.evaluate import StreamTruth, WorldEval, cep, count_stats, hidden_badges, inside, match
+from blade_evaluator.evaluate import Placed, StreamTruth, WorldEval, cep, count_stats, hidden_badges, inside, match
 
 
 def obj(oid, grp, x, y, n=50, sigma=2.0, state="active", last=100.0, vel=(0.0, 0.0)):
@@ -19,12 +19,12 @@ def obj(oid, grp, x, y, n=50, sigma=2.0, state="active", last=100.0, vel=(0.0, 0
 
 
 def test_match_is_greedy_within_gate_and_group():
-    truth = [(1, "soldier", (0, 0)), (2, "soldier", (5, 0)), (3, "tank", (100, 100))]
+    truth = [Placed(1, "soldier", (0, 0)), Placed(2, "soldier", (5, 0)), Placed(3, "tank", (100, 100))]
     est = [
-        ("a", "soldier", (4.5, 0.2)),
-        ("b", "soldier", (0.3, 0)),
-        ("c", "soldier", (100, 100)),
-        ("d", "tank", (130, 100)),
+        Placed("a", "soldier", (4.5, 0.2)),
+        Placed("b", "soldier", (0.3, 0)),
+        Placed("c", "soldier", (100, 100)),
+        Placed("d", "tank", (130, 100)),
     ]
     pairs, lost_t, extra_e = match(truth, est)
     assert sorted((t, e) for t, e, _ in pairs) == [(1, "b"), (2, "a")]
@@ -33,16 +33,13 @@ def test_match_is_greedy_within_gate_and_group():
 
 def test_truth_in_view_and_cep():
     st = StreamTruth()
-    st.spawn({"id": 1, "cls": "soldier"})
-    st.spawn({"id": 2, "cls": "wheeled_vehicle"})
-    st.spawn({"id": 3, "cls": "civilian_car"})
     st.add_truth(
         {
             "frame": 10,
             "objs": [
-                {"id": 1, "pos_asl": [5, 5, 0], "stance": "STAND"},
-                {"id": 2, "pos_asl": [50, 50, 0]},
-                {"id": 3, "pos_asl": [6, 6, 0]},
+                {"id": 1, "cls": "soldier", "pos_asl": [5, 5, 0], "stance": "STAND"},
+                {"id": 2, "cls": "wheeled_vehicle", "pos_asl": [50, 50, 0]},
+                {"id": 3, "cls": "civilian_car", "pos_asl": [6, 6, 0]},  # not a group the detector has
             ],
         }
     )
@@ -50,8 +47,7 @@ def test_truth_in_view_and_cep():
     assert st.in_view(12) == [(1, "soldier", (5.0, 5.0))]
     assert st.in_view(9) == []  # no truth at or before frame 9
     assert st.known(12) == [(1, "soldier", (5.0, 5.0)), (2, "military_vehicle", (50.0, 50.0))]  # out of view too
-    st.spawn({"id": 4, "cls": "tracked_vehicle"})  # how the game names tanks
-    st.add_truth({"frame": 13, "objs": [{"id": 4, "pos_asl": [7, 7, 0]}]})
+    st.add_truth({"frame": 13, "objs": [{"id": 4, "cls": "tracked_vehicle", "pos_asl": [7, 7, 0]}]})  # a tank
     assert st.in_view() == [(4, "tank", (7.0, 7.0))]
     assert inside(st.footprint, 10, 10) and not inside(st.footprint, 30, 10)
     assert cep([1, 2, 3, 4, 100]) == (3.0, 61.6)
@@ -69,7 +65,7 @@ def test_30s_prediction_is_checked_against_the_unit_when_due():
     ev.forecast({**o, "last": 100.5}, 7)  # under a second later: not kept
     assert ev.check(129.0, {7: (290, 0)}) == []  # not due yet
     (s,) = ev.check(130.2, {7: (290, 0)})
-    assert s[3] == 10.0 and s[4] == 290.0  # prediction 10 m off, "stays where last seen" 290 m
+    assert s.pred_err == 10.0 and s.still_err == 290.0  # prediction 10 m off, "stays where last seen" 290 m
     assert ev.summary("pred")["tank"]["cep50_m"] == 10.0 and ev.summary("still")["tank"]["cep50_m"] == 290.0
     ev.forecast({**o, "last": 102.0}, 7)
     assert ev.check(140.0, {7: (290, 0)}) == [] and not ev.pending  # checked too late: dropped

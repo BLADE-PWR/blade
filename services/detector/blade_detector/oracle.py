@@ -61,10 +61,8 @@ class Oracle:
         out = []
         for o in objs:
             pos, stance = o["pos_asl"], o.get("stance")
-            sp = reg.get(int(o["id"]))
-            if sp is None:
-                continue
-            kind = sp.get("cls", "")
+            sp = reg.get(int(o["id"]), {})  # its 3D box size; a default box without it
+            kind = o.get("cls", "")
             if kind == "soldier":
                 cls, grp = STANCE_CLS.get(stance or "", "soldier_standing"), "soldier"
             elif kind in VEHICLE_CLS:

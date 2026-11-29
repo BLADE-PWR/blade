@@ -11,9 +11,11 @@ import logging
 import struct
 import time
 from contextlib import asynccontextmanager
+from typing import Any
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
+from nats.aio.msg import Msg
 from PIL import Image
 from pydantic import BaseModel
 
@@ -21,7 +23,7 @@ from blade_common import ports
 from blade_common.bus import close, connect, decode
 from blade_common.service import env_float, env_int, env_str, run_app
 
-from .sessions import Orchestrator, SessionSpec
+from .sessions import Orchestrator, Session, SessionSpec
 
 log = logging.getLogger("gateway")
 
@@ -51,7 +53,7 @@ PROXIES = {
 }
 
 orch = Orchestrator(URLS)
-state: dict = {"nc": None, "http": None}
+state: dict[str, Any] = {}  # "nc": the NATS connection, "http": the client for the services; set at startup
 
 
 @asynccontextmanager
@@ -67,6 +69,7 @@ async def lifespan(app: FastAPI):
 
 
 async def reap() -> None:
+    """Deletes the sessions nobody watches, checking once a second, forever."""
     while True:
         await asyncio.sleep(1.0)
         try:
@@ -80,11 +83,12 @@ app = FastAPI(title="blade gateway", lifespan=lifespan)
 
 @app.get("/health")
 async def health():
-    return {"ok": True, "nats": bool(state["nc"] and state["nc"].is_connected), "services": URLS}
+    return {"ok": True, "nats": bool(state.get("nc") and state["nc"].is_connected), "services": URLS}
 
 
 @app.post("/sessions")
 async def create_session(spec: SessionSpec):
+    """Makes a replay session; POST /sessions/{id}/start plays it."""
     return orch.create(spec)
 
 
@@ -93,10 +97,10 @@ async def list_sessions():
     return list(orch.sessions.values())
 
 
-def _session(sid: str):
-    s = orch.sessions.get(sid)
+def _session(sess_id: str) -> Session:
+    s = orch.sessions.get(sess_id)
     if s is None:
-        raise HTTPException(404, f"no session {sid}")
+        raise HTTPException(404, f"no session {sess_id}")
     return s
 
 
@@ -131,6 +135,7 @@ class ReplayPatch(BaseModel):
 
 @app.patch("/sessions/{sess_id}/replays/{wid}")
 async def patch_replay(sess_id: str, wid: str, body: ReplayPatch):
+    """Changes the playback of one of the session's replays."""
     s = _session(sess_id)
     if wid not in s.wids:
         raise HTTPException(404, f"no replay into {wid} in session {sess_id}")
@@ -140,6 +145,7 @@ async def patch_replay(sess_id: str, wid: str, body: ReplayPatch):
 
 @app.get("/detectors")
 async def detectors():
+    """Returns the live detector replicas and the stream assignments."""
     live, assign = await orch.detectors()
     return {"live": live, "assign": assign}
 
@@ -153,20 +159,28 @@ async def streams():
 @app.api_route("/api/{area}/{rest:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
 @app.api_route("/api/{area}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
 async def proxy(area: str, request: Request, rest: str = ""):
+    """Passes /api/<area>/<rest> on to the service PROXIES names for the area."""
     if area not in PROXIES:
         raise HTTPException(404, f"no API {area}")
     svc, base = PROXIES[area]
     url = f"{URLS[svc]}{base}" + (f"/{rest}" if rest else "")
     headers = {k: v for k, v in request.headers.items() if k.lower() in ("content-type", "accept")}
-    r = await state["http"].request(
-        request.method, url, params=request.query_params, content=await request.body(), headers=headers
-    )
+    try:
+        r = await state["http"].request(
+            request.method, url, params=request.query_params, content=await request.body(), headers=headers
+        )
+    except httpx.TimeoutException:
+        log.warning("%s is not answering %s %s", svc, request.method, url)
+        raise HTTPException(504, f"{svc} is not answering") from None
+    except httpx.ConnectError:
+        raise HTTPException(502, f"{svc} is not running") from None
     passed = ("content-type", "content-disposition", "x-layer", "x-extent")  # content-disposition: a download's name
     keep = {k: v for k, v in r.headers.items() if k.lower() in passed}
     return Response(r.content, r.status_code, headers=keep)
 
 
 def _preview(jpeg: bytes, width: int) -> tuple[bytes, int, int]:
+    """Returns the frame scaled down to at most `width` pixels wide, as JPEG, with its width and height."""
     im = Image.open(io.BytesIO(jpeg))
     if im.width > width:
         im = im.resize((width, round(im.height * width / im.width)), Image.Resampling.BILINEAR)
@@ -177,6 +191,8 @@ def _preview(jpeg: bytes, width: int) -> tuple[bytes, int, int]:
 
 @app.websocket("/ws")
 async def ws(websocket: WebSocket, session: str | None = None, mission: str = ""):
+    """Streams a session's or a live mission's worlds to one client until it leaves: every message of their worlds
+    and drones, and frame previews at PREVIEW_FPS."""
     await websocket.accept()
     if session:
         s = orch.sessions.get(session)
@@ -196,18 +212,20 @@ async def ws(websocket: WebSocket, session: str | None = None, mission: str = ""
     nc = state["nc"]
     subs = []
 
-    def put(item) -> None:
+    def put(item: str | bytes) -> None:
         try:
             out.put_nowait(item)
         except asyncio.QueueFull:
             pass  # a slow client loses messages, never stalls the bus
 
-    async def on_msg(msg):
+    async def on_msg(msg: Msg) -> None:
         kind = msg.subject.split(".")[0]
         env, blob = decode(msg)
         if kind in ("frames", "detections", "geo") and env.wid not in wid_list:
             return
         if kind == "frames":
+            if not env.sid or blob is None:
+                return
             t = time.time()
             if t - last_preview.get(env.sid, 0) < 1.0 / PREVIEW_FPS or out.qsize() > 64:
                 return
@@ -241,6 +259,7 @@ async def ws(websocket: WebSocket, session: str | None = None, mission: str = ""
     watched: dict[str, list] = {}  # wid -> its subscriptions
 
     async def watch(wid: str) -> None:
+        """Subscribes to a world's messages and sends its snapshot first."""
         if wid in watched:
             return
         watched[wid] = [
@@ -256,7 +275,7 @@ async def ws(websocket: WebSocket, session: str | None = None, mission: str = ""
         except httpx.HTTPError:
             pass
 
-    async def on_world(msg):
+    async def on_world(msg: Msg) -> None:
         """A world started, a drone joined one, or one ended: a new live world of the mission is watched from now
         on, an ended one no more (a session's replay world is kept: it comes back when the session starts again)."""
         env, _ = decode(msg)
@@ -289,7 +308,7 @@ async def ws(websocket: WebSocket, session: str | None = None, mission: str = ""
         await watch(wid)
     subs.append(await nc.subscribe("diag.>", cb=on_msg))
 
-    async def sender():
+    async def sender() -> None:
         while True:
             item = await out.get()
             if isinstance(item, bytes):

@@ -62,14 +62,15 @@ class Tel(_Open):
     t_game: float | None = None
     t_real: float | None = None
     drone: str | None = Field(
-        None,
+        default=None,
         description="the drone's name (uplink --drone; ingest may add -2, -3 when "
         "another uplink already flies under it)",
     )
     mission: str | None = Field(
-        None, description="the mission's name (uplink --mission): drones of one mission on one map share a world"
+        default=None,
+        description="the mission's name (uplink --mission): drones of one mission on one map share a world",
     )
-    t_capture: float | None = Field(None, description="epoch s when the uplink grabbed the frame")
+    t_capture: float | None = Field(default=None, description="epoch s when the uplink grabbed the frame")
     camera: Camera
     laser_range_m: float | None = None
     image: ImageSize
@@ -109,10 +110,11 @@ class FrameData(BaseModel):
 
 class TruthObject(_Open):
     id: int
+    cls: str = Field(description="as in the unit's spawn record: soldier, tracked_vehicle, ...")
     pos_asl: Vec3
     dir_deg: float | None = None
     vel: Vec3 | None = None
-    stance: str | None = Field(None, description="soldiers only: STAND | CROUCH | PRONE")
+    stance: str | None = Field(default=None, description="soldiers only: STAND | CROUCH | PRONE")
 
 
 class TruthData(BaseModel):
@@ -122,7 +124,7 @@ class TruthData(BaseModel):
 
 
 class Det(BaseModel):
-    tid: int | None = Field(None, description="track id, per stream; None for an untracked box")
+    tid: int | None = Field(default=None, description="track id, per stream; None for an untracked box")
     cls: str
     grp: str
     conf: float
@@ -141,7 +143,7 @@ class GeoPoint(BaseModel):
     cls: str
     grp: str
     conf: float
-    xyz: Vec3 | None = Field(None, description="ground point in Arma map metres (ASL); None if the ray missed")
+    xyz: Vec3 | None = Field(default=None, description="ground point in Arma map metres (ASL); None if the ray missed")
     sigma_m: float | None = None
 
 
@@ -149,12 +151,13 @@ class GeoData(BaseModel):
     camera: Vec3
     footprint: list[Vec2 | None] = Field(description="ground under the 4 image corners: TL, TR, BR, BL")
     centre: Vec3 | None = None
-    range_check_m: float | None = Field(None, description="|axis hit distance - laser range|")
-    gsd_m: float | None = Field(None, description="ground metres per pixel at the image centre")
+    range_check_m: float | None = Field(default=None, description="|axis hit distance - laser range|")
+    gsd_m: float | None = Field(default=None, description="ground metres per pixel at the image centre")
     pts: list[GeoPoint]
     map: str = Field(description="map the drone is on; pts are in its metres")
     model: str | None = Field(
-        None, description='the detector model that ran on the frame; "none": an auto stream at a scale no model covers'
+        default=None,
+        description='the detector model that ran on the frame; "none": an auto stream at a scale no model covers',
     )
 
 
@@ -170,9 +173,9 @@ class WorldObject(BaseModel):
     pose: str | None = None
     xy: Vec2
     z: float | None = None
-    vel: Vec2 | None = Field(None, description="m/s, map east / north")
-    vel_sigma: float | None = Field(None, description="1-sigma of the velocity, m/s")
-    pred: list[Prediction] | None = Field(None, description="straight-line prediction; only for moving objects")
+    vel: Vec2 | None = Field(default=None, description="m/s, map east / north")
+    vel_sigma: float | None = Field(default=None, description="1-sigma of the velocity, m/s")
+    pred: list[Prediction] | None = Field(default=None, description="straight-line prediction; only for moving objects")
     sigma_m: float | None = None
     n_obs: int
     seen_by: list[str]
@@ -183,7 +186,7 @@ class WorldObject(BaseModel):
     )
     last: float = Field(description="world clock, s")
     state: str = Field(description="active | stale (not seen for a few seconds; remembered until expired)")
-    hidden: bool = Field(False, description="stale, and a working camera watched its spot without finding it")
+    hidden: bool = Field(default=False, description="stale, and a working camera watched its spot without finding it")
 
 
 class WorldObjectsData(BaseModel):
@@ -194,8 +197,10 @@ class WorldObjectsData(BaseModel):
         description="oids removed without losing contact: merged into another object, or "
         "dropped because their replay went back in time",
     )
-    counts: dict[str, float] | None = Field(None, description="active objects per group, median over ~0.5 s")
-    t: float | None = Field(None, description="world clock when published, s: stands still while a replay is paused")
+    counts: dict[str, float] | None = Field(default=None, description="active objects per group, median over ~0.5 s")
+    t: float | None = Field(
+        default=None, description="world clock when published, s: stands still while a replay is paused"
+    )
     map: str = Field(description="map of this world: set by its first drone; it moves when its drones are quiet")
 
 
@@ -225,7 +230,7 @@ class Alert(BaseModel):
     confidence: float | None = None
     xy: Vec2 | None = None
     t: float
-    state: str = Field("active", description="active | cleared")
+    state: str = Field(default="active", description="active | cleared")
 
 
 class AlertsData(BaseModel):
@@ -241,12 +246,12 @@ class Cluster(BaseModel):
     centre: Vec2
     hull: list[Vec2] = Field(description="convex outline, map metres, counter-clockwise")
     area_m2: float
-    vel: Vec2 | None = Field(None, description="mean m/s of the members that have one, map east / north")
+    vel: Vec2 | None = Field(default=None, description="mean m/s of the members that have one, map east / north")
 
 
 class ClustersData(BaseModel):
     clusters: list[Cluster]
-    t: float | None = Field(None, description="world clock, s")
+    t: float | None = Field(default=None, description="world clock, s")
 
 
 class TruthMatch(BaseModel):
@@ -255,7 +260,7 @@ class TruthMatch(BaseModel):
     xy: Vec2
     oid: str | None = None
     err_m: float | None = None
-    in_view: bool = Field(True, description="False: no drone sees it; shown on the map, not scored")
+    in_view: bool = Field(default=True, description="False: no drone sees it; shown on the map, not scored")
 
 
 class GroupEval(BaseModel):
@@ -268,24 +273,28 @@ class GroupEval(BaseModel):
 
 class PredictionEval(BaseModel):
     n: int
-    cep50_m: float | None = Field(None, description="30 s prediction against where the unit really was")
+    cep50_m: float | None = Field(default=None, description="30 s prediction against where the unit really was")
     cep90_m: float | None = None
-    still_cep50_m: float | None = Field(None, description="the place it was last seen against the same: no prediction")
+    still_cep50_m: float | None = Field(
+        default=None, description="the place it was last seen against the same: no prediction"
+    )
     still_cep90_m: float | None = None
 
 
 class HiddenCountEval(BaseModel):
     n: int = Field(description="badge samples (each badge, each evaluation)")
-    exact: float | None = Field(None, description="share where the badge's count is the true count")
-    within_1: float | None = Field(None, description="share off by at most one")
-    mean_diff: float | None = Field(None, description="mean of badge count minus true count: + too many")
+    exact: float | None = Field(default=None, description="share where the badge's count is the true count")
+    within_1: float | None = Field(default=None, description="share off by at most one")
+    mean_diff: float | None = Field(default=None, description="mean of badge count minus true count: + too many")
 
 
 class EvalData(BaseModel):
     window_s: float
     groups: dict[str, GroupEval]
     prediction: dict[str, PredictionEval] = Field(default_factory=dict, description="per group, over window_s")
-    hidden_count: HiddenCountEval | None = Field(None, description='"~N hidden" badges against the true units there')
+    hidden_count: HiddenCountEval | None = Field(
+        default=None, description='"~N hidden" badges against the true units there'
+    )
     truth: list[TruthMatch] = Field(
         description="true positions of every known object: the ones in view with their "
         "world match, the others with in_view false"
@@ -302,7 +311,9 @@ class WorldInfo(BaseModel):
     map: str
     kind: str = Field(description="live | replay")
     started: float = Field(description="epoch s")
-    ended: float | None = Field(None, description="epoch s; set once, in the world's last message: services drop it")
+    ended: float | None = Field(
+        default=None, description="epoch s; set once, in the world's last message: services drop it"
+    )
     drones: dict[str, str] = Field(default_factory=dict, description="sid -> the drone's name")
     previous: dict[str, str] = Field(
         default_factory=dict,
@@ -313,10 +324,12 @@ class WorldInfo(BaseModel):
 class StreamDiag(BaseModel):
     fps_in: float = 0.0
     fps_out: float = 0.0
-    clock_ms: float | None = Field(None, description="min(arrival - capture) over 1 s: network delay + clock offset")
+    clock_ms: float | None = Field(
+        default=None, description="min(arrival - capture) over 1 s: network delay + clock offset"
+    )
     queue: int = 0
     dropped: int = 0
-    skipped: int = Field(0, description="frames taken without running a model: none covers the scene's scale")
+    skipped: int = Field(default=0, description="frames taken without running a model: none covers the scene's scale")
     latency_ms: float | None = None
 
 

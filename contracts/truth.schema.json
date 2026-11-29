@@ -3,6 +3,11 @@
     "TruthObject": {
       "additionalProperties": true,
       "properties": {
+        "cls": {
+          "description": "as in the unit's spawn record: soldier, tracked_vehicle, ...",
+          "title": "Cls",
+          "type": "string"
+        },
         "dir_deg": {
           "anyOf": [
             {
@@ -77,6 +82,7 @@
       },
       "required": [
         "id",
+        "cls",
         "pos_asl"
       ],
       "title": "TruthObject",

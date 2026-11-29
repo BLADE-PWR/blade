@@ -35,7 +35,9 @@ from the recording itself, through `worlds.<wid>` and each frame's telemetry.
 
 ## Proxy
 
-`/api/<area>/...` forwards to a service; see that service's README for the paths.
+`/api/<area>/...` forwards to a service; see that service's README for the paths. A service that does not answer
+within 30 s gives `504 <service> is not answering` (and a warning in the gateway's log), one that is not running
+`502 <service> is not running`.
 
 | Prefix | Service | Path there |
 |---|---|---|

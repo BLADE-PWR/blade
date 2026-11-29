@@ -50,7 +50,7 @@ outside the running one for `hold_s` (1 s): no flicker at the edge. Choosing a m
 | | Subject |
 |---|---|
 | subscribes | `frames.<sid>` |
-| subscribes | `truth.<sid>`, `registry.<sid>` (oracle only) |
+| subscribes | `truth.<sid>`, `registry.<sid>` (oracle only: the class from truth, the 3D box size from the spawn record) |
 | subscribes | `worlds.<wid>`: a drone's new sid takes the model and threshold of its `previous` one; the streams of an `ended` world are forgotten |
 | publishes | `detections.<sid>`: boxes with `cls`, `grp`, `conf`, `tid` (track id), plus the frame's telemetry |
 

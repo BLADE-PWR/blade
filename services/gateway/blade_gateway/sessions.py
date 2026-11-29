@@ -12,6 +12,7 @@ import uuid
 from collections import Counter
 
 import httpx
+from nats.aio.client import Client as NATS
 from pydantic import BaseModel
 
 from blade_common.bus import kv_read
@@ -31,12 +32,16 @@ class ReplaySpec(BaseModel):
 
 
 class SessionSpec(BaseModel):
+    """What POST /sessions takes: the replays to play and the detector model for their streams."""
+
     name: str = "session"
     model: str | None = None
     replays: list[ReplaySpec] = []
 
 
 class Session(SessionSpec):
+    """A replay session as the gateway keeps it."""
+
     id: str
     state: str = "created"
     created: float
@@ -45,29 +50,36 @@ class Session(SessionSpec):
 
     @property
     def wids(self) -> list[str]:
+        """Returns the worlds of its replays."""
         return sorted({r.wid for r in self.replays})
 
     @property
     def sids(self) -> list[str]:
+        """Returns the stream ids of every drone of its replays."""
         return [sid for r in self.replays for sid in r.sids.values()]
 
 
 class Orchestrator:
+    """Every replay session, and starting, pausing and stopping their replays in the sessions service."""
+
     def __init__(self, urls: dict[str, str]):
         self.urls = urls
-        self.nc = None
+        self.nc: NATS | None = None
         self.sessions: dict[str, Session] = {}
         self.viewers: Counter[str] = Counter()  # session id -> open WebSockets
         self.idle_since: dict[str, float] = {}  # session id -> when its last viewer left (or it was created)
 
     def create(self, spec: SessionSpec) -> Session:
+        """Makes a new session (not started yet). Returns it."""
         s = Session(**spec.model_dump(), id=uuid.uuid4().hex[:8], created=time.time())
         self.sessions[s.id] = s
         return s
 
     async def _call(
         self, client: httpx.AsyncClient, s: Session, method: str, svc: str, path: str, ok404: bool = False, **kw
-    ):
+    ) -> httpx.Response | None:
+        """Calls a service for a session, adding a failure to its errors. Returns the response, None when the call
+        failed."""
         try:
             r = await client.request(method, f"{self.urls[svc]}{path}", **kw)
             if r.status_code >= 400 and not (ok404 and r.status_code == 404):
@@ -78,7 +90,9 @@ class Orchestrator:
             return None
 
     async def detectors(self) -> tuple[dict[str, dict], dict[str, dict]]:
-        """Live detector replicas and the current stream assignments."""
+        """Returns the live detector replicas and the current stream assignments (both empty without NATS)."""
+        if self.nc is None:
+            return {}, {}
         js = self.nc.jetstream()
 
         async def read(bucket: str) -> dict[str, dict]:
@@ -92,9 +106,9 @@ class Orchestrator:
         return {k: v for k, v in live.items() if t - v.get("t", 0) < 6}, assign
 
     async def assign(self, s: Session) -> None:
-        """Each stream to the replica with the fewest assigned streams; the model goes with it."""
+        """Assigns each stream of the session to the replica with the fewest streams, with the session's model."""
         live, assign = await self.detectors()
-        if not live:
+        if not live or self.nc is None:
             s.errors.append("no detector replica has reported in; streams use the default model")
             return
         load = {k: 0 for k in live}
@@ -112,6 +126,7 @@ class Orchestrator:
             await kv.put(sid, json.dumps({k: v for k, v in entry.items() if v}).encode())
 
     async def start(self, s: Session) -> Session:
+        """Starts (or restarts) the session's replays. Returns the session."""
         s.errors = []
         if self.nc is not None:
             try:
@@ -140,6 +155,7 @@ class Orchestrator:
         return s
 
     async def stop(self, s: Session) -> Session:
+        """Stops the session's replays. Returns the session."""
         async with httpx.AsyncClient(timeout=10) as c:
             for wid in s.wids:
                 await self._call(c, s, "DELETE", "sessions", f"/replays/{wid}", ok404=True)
@@ -147,13 +163,14 @@ class Orchestrator:
         return s
 
     async def delete(self, s: Session) -> None:
+        """Stops the session's replays and forgets it."""
         await self.stop(s)
         del self.sessions[s.id]
         self.viewers.pop(s.id, None)
         self.idle_since.pop(s.id, None)
 
     async def unwatched(self, s: Session) -> None:
-        """A viewer left: if it was the last one, pause the replays; the next viewer resumes them by hand."""
+        """Counts a viewer leaving; when it was the last, pauses the replays (the next viewer resumes them by hand)."""
         self.viewers[s.id] -= 1
         if self.viewers[s.id] or s.id not in self.sessions:
             return
@@ -162,7 +179,7 @@ class Orchestrator:
                 await self._call(c, s, "PATCH", "sessions", f"/replays/{wid}", json={"paused": True})
 
     async def reap(self, now: float, idle_s: float) -> None:
-        """Delete the sessions nobody has watched for idle_s."""
+        """Deletes the sessions nobody has watched for idle_s."""
         for s in list(self.sessions.values()):
             if self.viewers[s.id]:
                 self.idle_since.pop(s.id, None)

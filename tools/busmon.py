@@ -14,6 +14,7 @@ from blade_common.bus import ENV_HEADER, connect
 
 
 async def run(subjects: list[str], seconds: float, as_json: bool) -> None:
+    """Listens to the subjects for `seconds`, then prints each one's rate, size and newest envelope."""
     nc = await connect("busmon")
     stats = defaultdict(lambda: {"n": 0, "bytes": 0, "last": None})
 

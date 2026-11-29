@@ -45,11 +45,12 @@ class Ortho:
         return self.top - self.h * self.mpp
 
     def touches(self, x0: float, y0: float, x1: float, y1: float) -> bool:
+        """Returns whether the image overlaps the area [x0, x1] x [y0, y1]."""
         return self.left < x1 and self.right > x0 and self.bottom < y1 and self.top > y0
 
 
 def read_orthos(d: Path) -> dict[float, list[Ortho]]:
-    """Every <png> + <pgw> under d, grouped by m/px. Rotated or non-square pixels are skipped."""
+    """Returns every <png> + <pgw> under d, grouped by m/px. Rotated images and non-square pixels are left out."""
     levels: dict[float, list[Ortho]] = {}
     for png in sorted(d.rglob("*.png")):
         wf = png.with_suffix(".pgw")
@@ -67,14 +68,23 @@ def read_orthos(d: Path) -> dict[float, list[Ortho]]:
 
 @lru_cache(maxsize=32)
 def chunk_rgb(path: Path) -> Image.Image:
+    """Returns one orthophoto image as RGB (the last 32 are kept in memory)."""
     with Image.open(path) as im:
         return im.convert("RGB")
 
 
 def ortho_crop(
-    levels: dict[float, list[Ortho]], x0: float, y0: float, x1: float, y1: float, w: int, h: int, fill=(40, 40, 40)
+    levels: dict[float, list[Ortho]],
+    x0: float,
+    y0: float,
+    x1: float,
+    y1: float,
+    w: int,
+    h: int,
+    fill: tuple[int, int, int] = (40, 40, 40),
 ) -> tuple[Image.Image, float] | None:
-    """w x h picture of [x0, x1] x [y0, y1] from the best level, or None if no image touches the area."""
+    """Returns a w x h picture of [x0, x1] x [y0, y1] from the best level with its m/px, or None when no image
+    touches the area. The best level is the coarsest one still as fine as the picture needs."""
     usable = {m: hit for m, os_ in levels.items() if (hit := [o for o in os_ if o.touches(x0, y0, x1, y1)])}
     if not usable:
         return None
@@ -99,6 +109,7 @@ def ortho_crop(
 
 @lru_cache(maxsize=4)
 def package(mid: str) -> MapPackage:
+    """Returns map package mid (the last 4 are kept in memory); 404 when there is none."""
     d = MAPS_DIR / mid
     if "/" in mid or mid.startswith(".") or not (d / "meta.json").exists():
         raise HTTPException(404, f"no map {mid}")
@@ -106,7 +117,7 @@ def package(mid: str) -> MapPackage:
 
 
 def hillshade(dem: np.ndarray, cell: float) -> np.ndarray:
-    """DEM (row 0 = north) -> coloured RGB uint8 relief, lit from the north-west."""
+    """Returns a coloured relief (RGB uint8) of the DEM (row 0 = north), lit from the north-west."""
     gy, gx = np.gradient(dem.astype(np.float32), cell)
     light = np.array([-0.5, 0.5, 0.7]) / np.linalg.norm([-0.5, 0.5, 0.7])
     shade = np.clip((-gx * light[0] + gy * light[1] + light[2]) / np.sqrt(gx**2 + gy**2 + 1), 0, 1)
@@ -118,12 +129,14 @@ def hillshade(dem: np.ndarray, cell: float) -> np.ndarray:
 
 @lru_cache(maxsize=4)
 def shade(mid: str) -> Image.Image:
+    """Returns the whole map's relief as an image."""
     t = package(mid).terrain
     return Image.fromarray(hillshade(t.dem, t.cell_m))
 
 
 @lru_cache(maxsize=4)
 def orthos(mid: str) -> dict[float, list[Ortho]]:
+    """Returns the map's orthophoto levels."""
     return read_orthos(MAPS_DIR / mid / "ortho")
 
 
@@ -137,6 +150,7 @@ app = FastAPI(title="blade terrain", lifespan=lifespan)
 
 
 def list_maps() -> list[dict]:
+    """Returns every map package in MAPS_DIR."""
     return [{"id": d.parent.name, "path": str(d.parent)} for d in sorted(MAPS_DIR.glob("*/meta.json"))]
 
 
@@ -152,6 +166,7 @@ async def maps():
 
 @app.get("/maps/{mid}/meta")
 async def meta(mid: str):
+    """Returns a map's meta.json with its extent, height range and orthophoto levels."""
     p = package(mid)
     x0, y0, x1, y1 = p.terrain.extent
     return {
@@ -177,11 +192,14 @@ async def meta(mid: str):
 
 @app.get("/maps/{mid}/height")
 async def height(mid: str, x: float, y: float):
+    """Returns the terrain height at (x, y)."""
     return {"x": x, "y": y, "h": float(package(mid).terrain.height(x, y))}
 
 
 @app.get("/maps/{mid}/crop")
 async def crop(mid: str, x0: float, y0: float, x1: float, y1: float, mpp: float = 1.0, layer: str = "auto"):
+    """Returns a north-up PNG of the area at mpp metres per pixel (at most MAX_PX a side): the orthophoto, or the
+    relief where there is none (layer "auto")."""
     if x1 <= x0 or y1 <= y0 or mpp <= 0:
         raise HTTPException(400, "need x0 < x1, y0 < y1, mpp > 0")
     w, h = int(round((x1 - x0) / mpp)), int(round((y1 - y0) / mpp))

@@ -104,16 +104,14 @@ async def test_evaluator_scores_objects_in_view_and_lists_the_rest(monkeypatch, 
     def env(data, subject, **kw):
         return raw(subject, data, sid="d-1", wid="w-1", **kw)
 
-    for oid, cls in ((1, "soldier"), (2, "tracked_vehicle"), (3, "soldier")):
-        await svc.on_truth(env({"id": oid, "cls": cls}, subject="registry.d-1"))
     await svc.on_truth(
         env(
             {
                 "frame": 10,
                 "objs": [
-                    {"id": 1, "pos_asl": [5, 5, 0]},
-                    {"id": 2, "pos_asl": [12, 12, 0]},
-                    {"id": 3, "pos_asl": [500, 500, 0]},
+                    {"id": 1, "cls": "soldier", "pos_asl": [5, 5, 0]},
+                    {"id": 2, "cls": "tracked_vehicle", "pos_asl": [12, 12, 0]},
+                    {"id": 3, "cls": "soldier", "pos_asl": [500, 500, 0]},
                 ],
             },
             subject="truth.d-1",
@@ -172,7 +170,7 @@ async def test_evaluator_scores_objects_in_view_and_lists_the_rest(monkeypatch, 
     await svc.evaluate("w-1", 101.0)
     await svc.on_world_info(info(True))  # the world ended: everything of it is dropped
     assert not svc.evals and not svc.writers and "d-1" not in svc.sid_wid and "d-1" not in svc.truth
-    await svc.on_truth(env({"id": 9, "cls": "soldier"}, subject="registry.d-1"))  # late: ignored
+    await svc.on_truth(env({"frame": 11, "objs": []}, subject="truth.d-1"))  # late: ignored
     assert "d-1" not in svc.truth
     await svc.on_world_info(info(False))  # a replay world back under its id
     assert "w-1" not in svc.ended
@@ -401,3 +399,18 @@ def test_gateway_rest_sessions_replay_control_and_proxy(monkeypatch):
     r = api.get("/api/maps/tiny/tile")
     assert r.content == b"png" and r.headers["x-layer"] == "sat" and "x-secret" not in r.headers
     assert api.get("/api/nope").status_code == 404
+
+
+def test_gateway_says_which_service_is_slow_or_down(monkeypatch):
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.path.startswith("/recordings"):
+            raise httpx.ReadTimeout("slow", request=req)
+        raise httpx.ConnectError("refused", request=req)
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    monkeypatch.setattr(gm, "state", {"nc": None, "http": client})
+    api = TestClient(gm.app)  # no lifespan: no NATS
+    slow = api.get("/api/recordings")
+    assert slow.status_code == 504 and slow.json()["detail"] == "sessions is not answering"
+    down = api.get("/api/models")
+    assert down.status_code == 502 and down.json()["detail"] == "detector is not running"
