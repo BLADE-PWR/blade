@@ -543,6 +543,14 @@ async def test_replay_without_loop_waits_at_the_end_for_a_seek(tmp_path):
     await body.aclose()
 
 
+async def test_a_looping_replay_of_an_empty_recording_waits_instead_of_spinning(tmp_path):
+    r, _ = replay_of((track_dir(tmp_path, 1), 0.0), loop=True)  # one chunk: 0 s long
+    conductor = asyncio.ensure_future(r._conduct())
+    await asyncio.sleep(0.05)  # never returns if the conductor spins
+    assert r.loops == 0 and r.clock.paused
+    conductor.cancel()
+
+
 async def test_a_drone_that_joined_later_starts_later_and_both_follow_one_seek(tmp_path):
     r, (first, late) = replay_of((track_dir(tmp_path / "a", 30), 0.0), (track_dir(tmp_path / "b", 10), 1.0),
                                  speed=10.0)

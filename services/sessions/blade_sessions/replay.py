@@ -211,7 +211,7 @@ class Replay:
             gen = c.generation
             if await c.wait_until(self.duration_s, gen) != "reached":
                 continue
-            if c.loop:
+            if c.loop and self.duration_s > 0:  # an empty recording would go round without ever waiting
                 self.loops += 1
                 c.seek(0.0)
             else:
