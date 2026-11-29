@@ -186,7 +186,7 @@ class Detector:
         if msg.subject.startswith("registry."):
             self.oracle.on_spawn(env.sid, env.data)
         else:
-            self.oracle.on_gt(env.sid, env.data)
+            self.oracle.on_truth(env.sid, env.data)
 
     async def run(self) -> None:
         while True:

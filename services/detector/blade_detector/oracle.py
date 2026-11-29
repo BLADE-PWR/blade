@@ -32,19 +32,19 @@ class Oracle:
 
     def __init__(self):
         self.registry: dict[str, dict[int, dict]] = {}
-        self.gt: dict[str, OrderedDict[int, list]] = {}
+        self.truth: dict[str, OrderedDict[int, list]] = {}
 
     def on_spawn(self, sid: str, rec: dict) -> None:
         self.registry.setdefault(sid, {})[int(rec["id"])] = rec
 
-    def on_gt(self, sid: str, rec: dict) -> None:
-        q = self.gt.setdefault(sid, OrderedDict())
+    def on_truth(self, sid: str, rec: dict) -> None:
+        q = self.truth.setdefault(sid, OrderedDict())
         q[int(rec["frame"])] = rec["objs"]
         while len(q) > 64:
             q.popitem(last=False)
 
     def detect(self, sid: str, tel: dict) -> list[dict]:
-        q = self.gt.get(sid)
+        q = self.truth.get(sid)
         reg = self.registry.get(sid, {})
         if not q:
             return []
@@ -54,8 +54,9 @@ class Oracle:
         cam = Camera(tel)
         W, H = cam.width, cam.height
         out = []
-        for obj_id, pos, dir_deg, _vel, stance in objs:
-            sp = reg.get(int(obj_id))
+        for o in objs:
+            pos, stance = o["pos_asl"], o.get("stance")
+            sp = reg.get(int(o["id"]))
             if sp is None:
                 continue
             kind = sp.get("cls", "")
@@ -71,7 +72,7 @@ class Oracle:
             xs, ys = (lo[0], hi[0]), (lo[1], hi[1])
             if kind == "soldier" and stance == "PRONE":
                 ys = (lo[1] * 3, hi[1] * 3)  # lying down: long along the heading
-            a = math.radians(dir_deg)
+            a = math.radians(o.get("dir_deg") or 0.0)
             ca, sa = math.cos(a), math.sin(a)
             corners = []
             for x in xs:
@@ -91,5 +92,5 @@ class Oracle:
                 float(np.clip(x2, 0, W)),
                 float(np.clip(y2, 0, H)),
             ]
-            out.append({"tid": int(obj_id), "cls": cls, "grp": grp, "conf": 1.0, "box": [round(v, 1) for v in box]})
+            out.append({"tid": int(o["id"]), "cls": cls, "grp": grp, "conf": 1.0, "box": [round(v, 1) for v in box]})
         return out

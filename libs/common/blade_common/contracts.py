@@ -38,9 +38,9 @@ class Envelope(BaseModel):
 
 class Camera(_Open):
     pos_asl: Vec3
-    x_axis: Vec3 = Field(description="right, unit vector")
-    y_axis: Vec3 = Field(description="up, unit vector")
-    z_axis: Vec3 = Field(description="forward (optical axis), unit vector")
+    right: Vec3 = Field(description="unit vector")
+    up: Vec3 = Field(description="unit vector, towards the top of the image")
+    forward: Vec3 = Field(description="unit vector along the optical axis")
     hfov_deg: float
     vfov_deg: float
 
@@ -55,7 +55,7 @@ class Tel(_Open):
 
     frame: int = Field(description="full diag_frameNo")
     t_game: float | None = None
-    t_tick: float | None = None
+    t_real: float | None = None
     drone: str | None = Field(
         None,
         description="the drone's name (uplink --drone; ingest may add -2, -3 when "
@@ -66,12 +66,12 @@ class Tel(_Open):
     )
     t_capture: float | None = Field(None, description="epoch s when the uplink grabbed the frame")
     camera: Camera
-    range_m: float | None = None
+    laser_range_m: float | None = None
     image: ImageSize
     scene: str | None = None
     map: str = Field(description="Arma's worldName in lower case: the maps/ package")
     seed: int | None = None
-    region: int | None = None
+    location_id: int | None = None
 
 
 class SpawnRecord(_Open):
@@ -102,10 +102,18 @@ class FrameData(BaseModel):
     jpeg: JpegInfo
 
 
+class TruthObject(_Open):
+    id: int
+    pos_asl: Vec3
+    dir_deg: float | None = None
+    vel: Vec3 | None = None
+    stance: str | None = Field(None, description="soldiers only: STAND | CROUCH | PRONE")
+
+
 class TruthData(BaseModel):
     frame: int
     t_game: float | None = None
-    objs: list[list[Any]] = Field(description="[id, pos_asl, dir_deg, velocity, stance] per object")
+    objs: list[TruthObject]
 
 
 class Det(BaseModel):

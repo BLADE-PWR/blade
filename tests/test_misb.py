@@ -50,13 +50,13 @@ def tel(**over):
         "map": "altis",
         "camera": {
             "pos_asl": [1000.0, 2000.0, 300.0],
-            "x_axis": [1, 0, 0],
-            "y_axis": [0, 0.6, 0.8],
-            "z_axis": [0, 0.8, -0.6],
+            "right": [1, 0, 0],
+            "up": [0, 0.6, 0.8],
+            "forward": [0, 0.8, -0.6],
             "hfov_deg": 20.0,
             "vfov_deg": 11.25,
         },
-        "range_m": 500.0,
+        "laser_range_m": 500.0,
         "image": {"w": 1920, "h": 1080},
     }
     return t | over
@@ -91,7 +91,7 @@ def test_a_packet_has_the_mandatory_items_in_place():
 
 
 def test_without_a_range_there_is_no_slant_range_nor_frame_center():
-    tags = {t for t, _ in parse(misb.encode_0601(tel(range_m=None)))}
+    tags = {t for t, _ in parse(misb.encode_0601(tel(laser_range_m=None)))}
     assert not tags & {21, 23, 24, 25}
 
 
@@ -100,7 +100,7 @@ def test_a_map_without_an_anchor_gets_no_packet():
 
 
 def cam(f, u):
-    return {"z_axis": f, "y_axis": u}
+    return {"forward": f, "up": u}
 
 
 @pytest.mark.parametrize(

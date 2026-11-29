@@ -60,6 +60,6 @@ def project_frame(terrain: Terrain, tel: dict, dets: list[dict]) -> dict:
     if np.isfinite(centre[0]):
         out["centre"] = [round(float(v), 2) for v in centre]
         out["gsd_m"] = round(float(np.linalg.norm(centre - cam.pos)) * cam.ifov_rad(), 4)
-        if cam.range_m:
-            out["range_check_m"] = round(abs(float(np.linalg.norm(centre - cam.pos)) - cam.range_m), 2)
+        if cam.laser_range_m:
+            out["range_check_m"] = round(abs(float(np.linalg.norm(centre - cam.pos)) - cam.laser_range_m), 2)
     return out

@@ -21,7 +21,7 @@ _maps_warned: set[str | None] = set()
 def camera_angles(cam: dict) -> tuple[float, float, float]:
     """Returns (azimuth, elevation, roll) of the camera in deg, in ST 0601 terms: azimuth clockwise from north,
     elevation negative down, roll clockwise looking from behind the camera with the top of the image at zero."""
-    f, u = _unit(cam["z_axis"]), _unit(cam["y_axis"])  # forward (optical axis), up (top of the image)
+    f, u = _unit(cam["forward"]), _unit(cam["up"])
     hx, hy = f[0], f[1]
     if math.hypot(hx, hy) < 1e-6:  # straight down (or up): the top of the image gives the heading
         hx, hy = (u[0], u[1]) if f[2] < 0 else (-u[0], -u[1])
@@ -86,9 +86,9 @@ def encode_0601(tel: dict) -> bytes | None:
         item(19, signed(el, 180, 4)),
         item(20, unsigned(roll, 0, 360, 4)),
     ]
-    rng = tel.get("range_m")
+    rng = tel.get("laser_range_m")
     if rng and rng > 0:  # the laser point: along the optical axis, so pos + range * forward
-        f = _unit(cam["z_axis"])
+        f = _unit(cam["forward"])
         hx, hy, hz = (p + rng * d for p, d in zip(cam["pos_asl"], f))
         hlat, hlon = to_latlon(mp, hx, hy)
         items += [

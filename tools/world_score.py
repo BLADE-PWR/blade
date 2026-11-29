@@ -116,9 +116,9 @@ def score(args) -> int:
             tracks_of[o.oid] |= set(o.tracks)
             g = fusion.assoc(o.grp)
             pairs += [
-                (math.dist(o.x[:2], tr[1][:2]), o.oid, tr[0], g)
+                (math.dist(o.x[:2], tr["pos_asl"][:2]), o.oid, tr["id"], g)
                 for tr in objs
-                if ("soldier" if tr[4] else "vehicle") == g
+                if ("soldier" if tr.get("stance") else "vehicle") == g
             ]
         used_o, used_t = set(), set()
         for d, oid, tid, g in sorted(pairs):

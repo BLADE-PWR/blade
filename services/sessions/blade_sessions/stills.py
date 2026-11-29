@@ -32,18 +32,18 @@ def tel_from_meta(m: dict, frame: int, sid: str, size: tuple[int, int], map_name
         "drone": sid,
         "camera": {
             "pos_asl": c["pos_asl"],
-            "x_axis": c["right_axis"],
-            "y_axis": c["up_axis"],
-            "z_axis": c["forward_axis"],
+            "right": c["right_axis"],
+            "up": c["up_axis"],
+            "forward": c["forward_axis"],
             "hfov_deg": c["hfov_deg"],
             "vfov_deg": c["vfov_deg"],
         },
-        "range_m": float(rng) if rng not in (None, -1) else None,
+        "laser_range_m": float(rng) if rng not in (None, -1) else None,
         "image": {"w": size[0], "h": size[1]},
         "scene": m.get("scene"),
         "map": map_name,
         "seed": m.get("seed"),
-        "region": m.get("region"),
+        "location_id": m.get("region"),
         "source_image": m.get("image"),
         "source_frame": m.get("frame"),
     }
@@ -103,10 +103,17 @@ def main(argv: list[str] | None = None) -> int:
                     json.dumps({"kind": "spawn", "t": 0.0, "rec": {"id": oid, "cls": kind, "frame": tel["frame"]}})
                     + "\n"
                 )
-            rows.append([oid, pos, 0.0, [0, 0, 0], STANCE.get(o.get("stance", ""), "")])
+            row = {"id": oid, "pos_asl": pos, "dir_deg": 0.0, "vel": [0, 0, 0]}
+            if stance := STANCE.get(o.get("stance", "")):
+                row["stance"] = stance
+            rows.append(row)
         truth.write(
             json.dumps(
-                {"kind": "gt", "t": float(n), "rec": {"frame": tel["frame"], "t_game": m.get("t_game"), "objs": rows}}
+                {
+                    "kind": "truth",
+                    "t": float(n),
+                    "rec": {"frame": tel["frame"], "t_game": m.get("t_game"), "objs": rows},
+                }
             )
             + "\n"
         )

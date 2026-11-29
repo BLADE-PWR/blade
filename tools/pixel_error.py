@@ -29,7 +29,7 @@ def main() -> None:
     gt = {}
     for line in open(args.recording / "truth.jsonl"):
         r = json.loads(line)
-        if r["kind"] == "gt":
+        if r["kind"] == "truth":
             gt[r["rec"]["frame"]] = r["rec"]["objs"]
     gt_frames = np.array(sorted(gt))
 
@@ -65,8 +65,8 @@ def main() -> None:
 
 def measure(pkg, img, tel, objs, err) -> None:
     cam = Camera(tel)
-    pos = np.array([o[1] for o in objs], float)
-    is_soldier = np.array([bool(o[4]) for o in objs])  # vehicles have no stance
+    pos = np.array([o["pos_asl"] for o in objs], float)
+    is_soldier = np.array([bool(o.get("stance")) for o in objs])  # vehicles have no stance
     boxes, _, cls = detect_batch(pkg, [img], pkg.conf_detect)[0]
     for box, c in zip(boxes, cls):
         name, grp = pkg.classes[c], pkg.group_of[c]

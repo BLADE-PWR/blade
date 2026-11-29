@@ -298,10 +298,10 @@ class Ingest:
             wid, sid = ids
         else:
             sid, wid = msg.get("sid"), msg.get("wid")
-        if not sid or not wid or kind not in ("gt", "spawn", "evt"):
+        if not sid or not wid or kind not in ("truth", "spawn", "event"):
             return
         env = Envelope(sid=sid, frame=rec.get("frame"), wid=wid, ts={"truth_recv": round(now(), 6)}, data=rec)
-        subject = {"gt": "truth", "spawn": "registry", "evt": "events"}[kind]
+        subject = {"truth": "truth", "spawn": "registry", "event": "events"}[kind]
         await publish(self.nc, f"{subject}.{sid}", env)
         if kind == "spawn" and self.kv is not None:
             try:
