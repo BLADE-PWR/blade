@@ -1,4 +1,4 @@
-"""Message contract v1: one envelope for every bus message, one payload model per subject
+"""The message contract: one envelope for every bus message, one payload model per subject
 (frames.<sid>, detections.<sid>, geo.<sid>, world.<wid>.objects, alerts.<wid>, worlds.<wid>, clusters.<wid>, ...).
 sid (a drone's stream) and wid (a world) are ids the backend picks; people pick the names (tel.drone, tel.mission).
 `python -m blade_common.contracts` writes contracts/*.schema.json."""
@@ -242,7 +242,7 @@ class TruthMatch(BaseModel):
     xy: Vec2
     oid: str | None = None
     err_m: float | None = None
-    in_view: bool = True  # False: no drone sees it; shown on the map, not scored
+    in_view: bool = Field(True, description="False: no drone sees it; shown on the map, not scored")
 
 
 class GroupEval(BaseModel):
@@ -333,10 +333,12 @@ SUBJECTS: dict[str, type[BaseModel]] = {
 
 
 def schemas() -> dict[str, dict]:
+    """Returns the JSON schema of every subject's payload, by subject."""
     return {name: model.model_json_schema() for name, model in SUBJECTS.items()}
 
 
 def write_schemas(out: Path) -> list[Path]:
+    """Writes contracts/<subject>.schema.json for every subject into out. Returns the files written."""
     out.mkdir(parents=True, exist_ok=True)
     for name, schema in schemas().items():
         (out / f"{name}.schema.json").write_text(json.dumps(schema, indent=2, sort_keys=True) + "\n")

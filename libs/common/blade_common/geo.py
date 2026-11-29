@@ -6,27 +6,27 @@ from __future__ import annotations
 
 import math
 
-# Per map: two reference points ((x, y) in the game, m; (latitude, longitude) of the same place, deg)
-ANCHORS = {
+# per map: two places as ((x, y) in the game, m), ((latitude, longitude) on a real map, deg)
+REFERENCE_POINTS = {
     "altis": (((2310.08, 9201.43), (39.829543, 25.044519)), ((28530.7, 25722.3), (40.034230, 25.449009))),
     "stratis": (((2603.88, 315.867), (39.462082, 24.986061)), ((6774.7, 5333.1), (39.530887, 25.056792))),
 }
 
-_A = 6378137.0  # WGS84 semi-major axis, m
-_E2 = (1 / 298.257223563) * (2 - 1 / 298.257223563)  # WGS84 first eccentricity squared
+WGS84_A = 6378137.0  # semi-major axis, m
+WGS84_E2 = (1 / 298.257223563) * (2 - 1 / 298.257223563)  # first eccentricity squared
 
 
-def _radii(lat: float) -> tuple[float, float]:
-    """Metres per radian north-south and east-west at a latitude."""
+def _metres_per_radian(lat: float) -> tuple[float, float]:
+    """Returns how many metres one radian is at this latitude: (north-south, east-west)."""
     s = math.sin(math.radians(lat))
-    w = 1 - _E2 * s * s
-    return _A * (1 - _E2) / w**1.5, _A / math.sqrt(w) * math.cos(math.radians(lat))
+    w = 1 - WGS84_E2 * s * s
+    return WGS84_A * (1 - WGS84_E2) / w**1.5, WGS84_A / math.sqrt(w) * math.cos(math.radians(lat))
 
 
 def to_latlon(map_name: str, x: float, y: float) -> tuple[float, float]:
-    """Game metres east / north of the south-west corner -> (lat, lon) deg."""
-    ((x1, y1), (lat1, lon1)), ((x2, y2), (lat2, lon2)) = ANCHORS[map_name]
-    north, east = _radii(lat1)
+    """Converts a position on a map (metres east / north of its south-west corner) to (latitude, longitude) deg."""
+    ((x1, y1), (lat1, lon1)), ((x2, y2), (lat2, lon2)) = REFERENCE_POINTS[map_name]
+    north, east = _metres_per_radian(lat1)
     # points as complex numbers (east + i*north): one multiplication by `turn` scales and turns game metres
     # into real metres around the first point
     turn = complex(math.radians(lon2 - lon1) * east, math.radians(lat2 - lat1) * north) / complex(x2 - x1, y2 - y1)

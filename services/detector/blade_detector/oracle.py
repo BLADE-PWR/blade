@@ -52,7 +52,7 @@ class Oracle:
         best = max((f for f in q if f <= frame), default=None)
         objs = q[best] if best is not None else q[next(iter(q))]
         cam = Camera(tel)
-        W, H = cam.W, cam.H
+        W, H = cam.width, cam.height
         out = []
         for obj_id, pos, dir_deg, _vel, stance in objs:
             sp = reg.get(int(obj_id))

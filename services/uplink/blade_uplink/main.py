@@ -9,7 +9,7 @@ import logging
 import signal
 import time
 
-import av
+from av.error import FFmpegError
 
 import frame_code
 from blade_common import ports
@@ -25,8 +25,8 @@ log = logging.getLogger("uplink")
 TEL_LISTEN = ("127.0.0.1", 5005)  # where the zpi_telemetry extension sends
 UDP_MTU = 1280  # Tailscale/VPN-safe; costs one TS packet per datagram on a plain LAN
 TCP_MAX_QUEUE_S = 0.5  # seconds of video that may wait before skipping to the next keyframe
-# after an encoder failure, the new stream waits until ingest has let the old connection go (its SOURCE_IDLE_S, 3 s),
-# so the drone keeps its id instead of showing up as a second uplink (uav1-2)
+# after an encoder failure the new stream waits until ingest has let the old connection go (longer than its
+# SOURCE_IDLE_S), so the drone keeps its id instead of showing up as a second uplink (uav1-2)
 RESTART_WAIT_S = 4.0
 
 
@@ -52,7 +52,7 @@ def main(argv: list[str] | None = None) -> int:
 
     fps = args.fps
     bar = frame_code.Bar(0, 0, args.bar_size, args.bar_bits)
-    tel = Telemetry(TEL_LISTEN, args.drone, args.mission, (args.server, ports.TRUTH_UDP), wrap=bar.wrap)
+    telemetry = Telemetry(TEL_LISTEN, args.drone, args.mission, (args.server, ports.TRUTH_UDP), wrap=bar.wrap)
     import comtypes  # Windows only, like dxcam (DXGI desktop duplication), so imported here and not at the top
     import dxcam
 
@@ -67,7 +67,7 @@ def main(argv: list[str] | None = None) -> int:
     signal.signal(signal.SIGINT, _stop)
     signal.signal(signal.SIGTERM, _stop)
 
-    def new_sink():
+    def new_sink() -> TcpSink | UdpSink:
         if args.transport == "tcp":
             return TcpSink(args.server, ports.VIDEO_UDP, fps, TCP_MAX_QUEUE_S)
         return UdpSink(args.server, ports.VIDEO_UDP, UDP_MTU)
@@ -75,10 +75,10 @@ def main(argv: list[str] | None = None) -> int:
     sink = new_sink()
     writer: TsWriter | None = None
     period, next_grab = 1.0 / fps, 0.0
-    last = None
-    zero = {"paired": 0, "dup": 0, "unreadable": 0, "no_tel": 0, "enc_ms": 0.0}
-    st = dict(zero)
-    t_report = time.time()
+    last_frame = None
+    empty_stats = {"paired": 0, "dup": 0, "unreadable": 0, "no_tel": 0, "enc_ms": 0.0}
+    stats = dict(empty_stats)
+    last_report = time.time()
     log.info(
         "uplink %s -> %s:%d (video, %s), :%d (truth); telemetry on %s:%d",
         args.drone,
@@ -91,22 +91,22 @@ def main(argv: list[str] | None = None) -> int:
     try:
         while not stop:
             now = time.time()
-            if now - t_report >= 5:
-                dt = now - t_report
+            if now - last_report >= 5:
+                dt = now - last_report
                 log.info(
                     "paired %.1f fps | dup %d unreadable %d no-tel %d | encode %.1f ms | %.1f Mbit/s | %s | tel %s",
-                    st["paired"] / dt,
-                    st["dup"],
-                    st["unreadable"],
-                    st["no_tel"],
-                    st["enc_ms"] / max(st["paired"], 1),
+                    stats["paired"] / dt,
+                    stats["dup"],
+                    stats["unreadable"],
+                    stats["no_tel"],
+                    stats["enc_ms"] / max(stats["paired"], 1),
                     sink.bytes * 8 / dt / 1e6,
                     sink.stats(),
-                    tel.counts,
+                    telemetry.counts,
                 )
-                st = dict(zero)
+                stats = dict(empty_stats)
                 sink.bytes = 0
-                t_report = now
+                last_report = now
 
             if now < next_grab:
                 time.sleep(next_grab - now)
@@ -125,15 +125,15 @@ def main(argv: list[str] | None = None) -> int:
             t_capture = time.time()
             number = frame_code.decode(image, bar)
             if number is None:
-                st["unreadable"] += 1
+                stats["unreadable"] += 1
                 continue
-            if number == last:  # the same game frame grabbed twice
-                st["dup"] += 1
+            if number == last_frame:  # the same game frame grabbed twice
+                stats["dup"] += 1
                 continue
-            last = number
-            record = tel.tel.get(number)
+            last_frame = number
+            record = telemetry.by_frame.get(number)
             if record is None:
-                st["no_tel"] += 1
+                stats["no_tel"] += 1
                 continue
             image = frame_code.strip(image, bar)
             if writer is None:
@@ -142,15 +142,15 @@ def main(argv: list[str] | None = None) -> int:
             t0 = time.perf_counter()
             try:
                 writer.write(image, record, t_capture)
-            except av.error.FFmpegError as e:  # e.g. the GPU encoder failing mid-run: start a new stream
+            except FFmpegError as e:  # e.g. the GPU encoder failing mid-run: start a new stream
                 log.warning("encoder failed (%s); starting a new stream in %.0f s", e, RESTART_WAIT_S)
                 with contextlib.suppress(Exception):
                     writer.close()  # closes the connection too
                 writer, sink = None, new_sink()
                 time.sleep(RESTART_WAIT_S)
                 continue
-            st["enc_ms"] += (time.perf_counter() - t0) * 1000
-            st["paired"] += 1
+            stats["enc_ms"] += (time.perf_counter() - t0) * 1000
+            stats["paired"] += 1
             next_grab = max(next_grab + period, now)
     finally:
         if writer:
@@ -158,7 +158,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             sink.close()
         screen.release()
-        tel.close()
+        telemetry.close()
     return 0
 
 

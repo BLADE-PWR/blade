@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 
 from blade_common.util import inside
 
-from .clusters import link, mean_vel
+from .clusters import mean_vel, near_groups
 
 VEHICLES = {"tank", "military_vehicle"}
 
@@ -64,7 +64,7 @@ def _conf(objs: list[dict]) -> float:
 def vehicle_group(ws: WorldState, p: dict, t: float) -> list[Cue]:
     veh = [o for o in ws.objects.values() if o["grp"] in VEHICLES and o.get("state") == "active"]
     out = []
-    for cluster in link(veh, p["radius_m"]):
+    for cluster in near_groups(veh, p["radius_m"]):
         if len(cluster) >= p["min_count"]:
             ids = sorted(c["oid"] for c in cluster)
             cx = sum(c["xy"][0] for c in cluster) / len(cluster)

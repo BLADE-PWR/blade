@@ -11,7 +11,7 @@ from collections import OrderedDict, defaultdict, deque
 
 import numpy as np
 
-from blade_common.util import inside, link
+from blade_common.util import inside, near_groups
 
 GATE_M = {"soldier": 10.0, "tank": 20.0, "military_vehicle": 20.0}
 # sim truth class -> detector group; the game sends tanks as tracked_vehicle
@@ -74,7 +74,7 @@ def hidden_badges(objs: list[dict], truth: list[tuple]) -> list[tuple]:
     -> [(objects in the badge, true units within HIDDEN_LINK_M of them)]"""
     hidden = [o for o in objs if o.get("state") == "stale" and o.get("hidden")]
     out = []
-    for g in link(hidden, HIDDEN_LINK_M):
+    for g in near_groups(hidden, HIDDEN_LINK_M):
         if len(g) >= HIDDEN_MIN:
             out.append((g, sum(any(math.dist(xy, o["xy"]) <= HIDDEN_LINK_M for o in g) for xy in truth)))
     return out

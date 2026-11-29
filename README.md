@@ -7,6 +7,16 @@ on the map, fuses the drones of one mission into one world picture and raises at
 Services talk over NATS, keyed by stream id (`sid`) and frame. REST is for control and for reading what is there
 when a client starts; every change after that travels on the bus.
 
+Ids used everywhere in the code:
+
+| Id | What it names | Example |
+|---|---|---|
+| `sid` | one drone's stream; ingest picks it (sessions, for a replay) | `d-3627ef` |
+| `wid` | a world: the shared picture of one mission on one map | `w-fe02ab` |
+| `oid` | an object in a world, after fusion | `w-0017` |
+| `tid` | a track: one object followed by the detector in one stream | `12` |
+| `eid`, `aid`, `cid` | a world event, an alert, a force group (cluster) | |
+
 ![Architecture](docs/architecture.png)
 
 ## Services
@@ -68,6 +78,11 @@ the real data. To download them, run inside the repo:
 
 ```bash
 git lfs install && git lfs pull
+```
+
+Optional: make `git blame` skip the commits that only reformatted code (GitHub does this on its own):
+```bash
+git config blame.ignoreRevsFile .git-blame-ignore-revs
 ```
 
 ## Run

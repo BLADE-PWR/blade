@@ -1,4 +1,4 @@
-"""Config from the environment, per-stream diag, running uvicorn."""
+"""What every service needs: settings from the environment, logging, per-stream diag and starting uvicorn."""
 
 from __future__ import annotations
 
@@ -10,7 +10,9 @@ import time
 from collections import defaultdict
 from dataclasses import dataclass, field
 
-from .bus import jdump
+from nats.aio.client import Client as NATS
+
+from .bus import json_bytes
 from .contracts import DiagData, StreamDiag
 
 log = logging.getLogger("blade")
@@ -29,7 +31,7 @@ def env_float(name: str, default: float) -> float:
 
 
 def env_bool(name: str, default: bool) -> bool:
-    """0 or 1; anything else is an error."""
+    """Returns the variable as a bool: it must be 0 or 1, anything else raises ValueError."""
     v = os.environ.get(name)
     if v is None:
         return default
@@ -45,79 +47,90 @@ def setup_logging() -> None:
 
 
 @dataclass
-class _Counter:
-    n_in: int = 0
-    n_out: int = 0
+class _StreamCounts:
+    frames_in: int = 0
+    frames_out: int = 0
     dropped: int = 0
     skipped: int = 0
     queue: int = 0
-    latency: list[float] = field(default_factory=list)
-    clock: float | None = None
+    latencies: list[float] = field(default_factory=list)
+    min_delay: float | None = None
 
 
 class Diag:
-    """Counts frames per stream and publishes diag.<service> once a second."""
+    """Counts frames per stream and publishes the rates as diag.<service> once a second."""
 
     def __init__(self, service: str):
         self.service = service
         self.instance = os.environ.get("INSTANCE", socket.gethostname())
-        self._c: dict[str, _Counter] = defaultdict(_Counter)
-        self._t = time.time()
+        self._counts: dict[str, _StreamCounts] = defaultdict(_StreamCounts)
+        self._since = time.time()
 
     def got(self, sid: str, n: int = 1) -> None:
-        self._c[sid].n_in += n
+        self._counts[sid].frames_in += n
 
     def sent(self, sid: str, n: int = 1, latency_s: float | None = None) -> None:
-        c = self._c[sid]
-        c.n_out += n
+        c = self._counts[sid]
+        c.frames_out += n
         if latency_s is not None:
-            c.latency.append(latency_s)
+            c.latencies.append(latency_s)
 
-    def clock(self, sid: str, arrival_minus_capture_s: float) -> None:
-        c = self._c[sid]
-        c.clock = arrival_minus_capture_s if c.clock is None else min(c.clock, arrival_minus_capture_s)
+    def arrival_delay(self, sid: str, delay_s: float) -> None:
+        """Records how long after its capture a frame arrived; diag reports the smallest per second."""
+        c = self._counts[sid]
+        c.min_delay = delay_s if c.min_delay is None else min(c.min_delay, delay_s)
 
     def drop(self, sid: str, n: int = 1) -> None:
-        self._c[sid].dropped += n
+        self._counts[sid].dropped += n
 
     def skip(self, sid: str, n: int = 1) -> None:
-        self._c[sid].skipped += n
+        self._counts[sid].skipped += n
 
     def queue(self, sid: str, depth: int) -> None:
-        self._c[sid].queue = depth
+        self._counts[sid].queue = depth
 
     def snapshot(self) -> DiagData:
+        """Returns the rates since the last snapshot and starts counting again (keeping each stream's queue depth)."""
         t = time.time()
-        dt = max(t - self._t, 1e-6)
-        self._t = t
+        dt = max(t - self._since, 1e-6)
+        self._since = t
         streams = {}
-        for sid, c in self._c.items():
-            lat = sorted(c.latency)
+        for sid, c in self._counts.items():
+            lat = sorted(c.latencies)
             streams[sid] = StreamDiag(
-                fps_in=round(c.n_in / dt, 1),
-                fps_out=round(c.n_out / dt, 1),
+                fps_in=round(c.frames_in / dt, 1),
+                fps_out=round(c.frames_out / dt, 1),
                 queue=c.queue,
                 dropped=c.dropped,
                 skipped=c.skipped,
                 latency_ms=round(lat[len(lat) // 2] * 1000, 1) if lat else None,
-                clock_ms=None if c.clock is None else round(c.clock * 1000, 1),
+                clock_ms=None if c.min_delay is None else round(c.min_delay * 1000, 1),
             )
-        self._c = defaultdict(
-            _Counter, {sid: _Counter(queue=c.queue) for sid, c in self._c.items() if c.n_in or c.n_out or c.queue}
+        self._counts = defaultdict(
+            _StreamCounts,
+            {
+                sid: _StreamCounts(queue=c.queue)
+                for sid, c in self._counts.items()
+                if c.frames_in or c.frames_out or c.queue
+            },
         )
         return DiagData(service=self.service, instance=self.instance, streams=streams)
 
-    async def run(self, nc, period: float = 1.0) -> None:
+    async def run(self, nc: NATS, period: float = 1.0) -> None:
+        """Publishes a snapshot every `period` seconds, forever."""
         while True:
             await asyncio.sleep(period)
             try:
                 snap = self.snapshot()
-                await nc.publish(f"diag.{self.service}", jdump({"ts": {}, "data": snap.model_dump(exclude_none=True)}))
+                await nc.publish(
+                    f"diag.{self.service}", json_bytes({"ts": {}, "data": snap.model_dump(exclude_none=True)})
+                )
             except Exception:
                 log.exception("diag publish failed")
 
 
 def run_app(app_path: str, default_port: int) -> None:
+    """Starts the FastAPI app `module:app` with uvicorn on HOST and PORT (default_port when PORT is not set)."""
     import uvicorn
 
     setup_logging()

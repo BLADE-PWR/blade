@@ -23,9 +23,9 @@ def metres_per_px(tel: dict, xyxy: np.ndarray) -> np.ndarray:
     cam = Camera(tel)
     d = cam.rays((xyxy[:, 0] + xyxy[:, 2]) / 2, xyxy[:, 3])
     with np.errstate(divide="ignore", invalid="ignore"):
-        t = rng * cam.f[2] / d[:, 2]
+        t = rng * cam.forward[2] / d[:, 2]
     t = np.where(t > 0, np.minimum(t, 2 * rng), np.nan)  # cap: hills break the flat ground far off
-    return cam.ifov_rad() * t * (d @ cam.f)
+    return cam.ifov_rad() * t * (d @ cam.forward)
 
 
 def too_big(

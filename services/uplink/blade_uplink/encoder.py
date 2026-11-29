@@ -12,16 +12,17 @@ import numpy as np
 from blade_common import klv, misb
 
 log = logging.getLogger("uplink.encoder")
-TB = fractions.Fraction(1, 90000)
+TIME_BASE = fractions.Fraction(1, 90000)
 
 
 def pick_encoder(name: str) -> str:
+    """Returns name, or for "auto" the first H.264 encoder that opens on this machine (NVENC, else x264)."""
     if name != "auto":
         return name
     for codec in ("h264_nvenc", "libx264"):
         try:
             c = av.CodecContext.create(codec, "w")
-            c.width, c.height, c.pix_fmt, c.time_base = 256, 256, "yuv420p", TB  # NVENC refuses 64x64
+            c.width, c.height, c.pix_fmt, c.time_base = 256, 256, "yuv420p", TIME_BASE  # NVENC refuses 64x64
             c.open()
             return codec
         except Exception:
@@ -30,6 +31,9 @@ def pick_encoder(name: str) -> str:
 
 
 class TsWriter:
+    """Writes frames into `sink`, a file-like object (write, close); a sink with end_frame(keyframe) is told when
+    each frame is complete."""
+
     def __init__(
         self, sink, drone: str, width: int, height: int, fps: int = 60, bitrate: str = "8M", encoder: str = "auto"
     ):
@@ -40,10 +44,11 @@ class TsWriter:
         self.out.metadata["service_provider"] = "blade"
         codec = pick_encoder(encoder)
         v = self.out.add_stream(codec, rate=fps)
+        assert isinstance(v, av.VideoStream)
         v.width, v.height, v.pix_fmt = width, height, "yuv420p"
-        v.time_base = TB
-        v.codec_context.time_base = TB  # else PTS are rounded to 1/fps and capture jitter collides them
-        v.bit_rate = _rate(bitrate)
+        v.time_base = TIME_BASE
+        v.codec_context.time_base = TIME_BASE  # else PTS are rounded to 1/fps and capture jitter collides them
+        v.bit_rate = _parse_bitrate(bitrate)
         if codec == "h264_nvenc":
             v.options = {
                 "preset": "p1",
@@ -62,49 +67,50 @@ class TsWriter:
                 "g": str(fps),
                 "x264-params": f"keyint={fps}:min-keyint={fps}:scenecut=0",
             }
-        self.v = v
-        self.d = self.out.add_data_stream("klv")
-        self.d.time_base = TB
-        self.t0: float | None = None
+        self.video = v
+        self.klv_stream = self.out.add_data_stream("klv")
+        self.klv_stream.time_base = TIME_BASE
+        self.first_capture: float | None = None
         self.last_pts = 0  # first PTS is 1, so the first telemetry DTS (PTS - 1) is not negative
         log.info("encoder %s, %dx%d @ %d fps, %s", codec, width, height, fps, bitrate)
 
     def write(self, image_bgr: np.ndarray, tel: dict, t_capture: float) -> None:
-        if self.t0 is None:
-            self.t0 = t_capture
-        pts = max(int(round((t_capture - self.t0) * 90000)), self.last_pts + 1)
+        """Encodes one frame with its tel record, timed by t_capture (epoch s)."""
+        if self.first_capture is None:
+            self.first_capture = t_capture
+        pts = max(int(round((t_capture - self.first_capture) * 90000)), self.last_pts + 1)
         # FFmpeg's interleaver releases a packet only while every stream has one queued. Writing
         # tel (DTS N-1), video (DTS N), then a tiny pad (PTS N+1) makes all of frame N leave in this
         # call; otherwise tel or video waits for the next frame.
-        # one data packet, two KLV items: ours (the server reads it) and MISB ST 0601 (for standard tools)
-        self._data(klv.encode_tel(tel) + (misb.encode_0601(tel) or b""), pts, dts=pts - 1)
+        self._write_klv(klv.encode_tel(tel) + (misb.encode_0601(tel) or b""), pts, dts=pts - 1)
         frame = av.VideoFrame.from_ndarray(image_bgr, format="bgr24")
-        frame.pts, frame.time_base = pts, TB
+        frame.pts, frame.time_base = pts, TIME_BASE
         keyframe = False
-        for pkt in self.v.encode(frame):
+        for pkt in self.video.encode(frame):
             keyframe |= pkt.is_keyframe
             self.out.mux(pkt)
-        self._data(klv.encode(klv.PAD_KEY, b""), pts + 1)
+        self._write_klv(klv.encode(klv.PAD_KEY, b""), pts + 1)
         self.last_pts = pts + 1
         end = getattr(self.sink, "end_frame", None)
         if end:
             end(keyframe)
 
-    def _data(self, payload: bytes, pts: int, dts: int | None = None) -> None:
+    def _write_klv(self, payload: bytes, pts: int, dts: int | None = None) -> None:
         p = av.Packet(payload)
-        p.stream, p.pts, p.dts, p.time_base = self.d, pts, pts if dts is None else dts, TB
+        p.stream, p.pts, p.dts, p.time_base = self.klv_stream, pts, pts if dts is None else dts, TIME_BASE
         self.out.mux(p)
 
     def close(self) -> None:
         try:
-            for pkt in self.v.encode():
+            for pkt in self.video.encode():
                 self.out.mux(pkt)
             self.out.close()
         finally:
             self.sink.close()
 
 
-def _rate(s: str) -> int:
+def _parse_bitrate(s: str) -> int:
+    """Returns a bitrate like "8M" or "500k" in bit/s."""
     s = s.strip().upper()
     mult = {"K": 1_000, "M": 1_000_000}.get(s[-1], 1)
     return int(float(s[:-1] if s[-1] in "KM" else s) * mult)

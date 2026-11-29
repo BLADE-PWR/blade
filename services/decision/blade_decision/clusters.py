@@ -6,7 +6,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
-from blade_common.util import link
+from blade_common.util import near_groups
 
 PAD_M = 20.0  # m, the outline reaches this far around the outermost objects (so one object has an area too)
 PAD_POINTS = 12
@@ -88,7 +88,7 @@ class Grouper:
     def update(self, objects: dict[str, dict], t: float) -> list[dict]:
         p = self.params
         near = [o for o in objects.values() if o.get("state") == "active" or t - o["last"] <= p.max_age_s]
-        groups = [g for g in link(near, p.radius_m) if len(g) >= p.min_count]
+        groups = [g for g in near_groups(near, p.radius_m) if len(g) >= p.min_count]
         free = dict(self.prev)
         out, now = [], {}
         for g in sorted(groups, key=len, reverse=True):

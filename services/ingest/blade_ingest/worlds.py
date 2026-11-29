@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 
 
 def new_id(prefix: str) -> str:
+    """Returns a new random id like "w-3fa2c1"."""
     return f"{prefix}-{secrets.token_hex(3)}"
 
 
@@ -30,14 +31,15 @@ class World:
     map: str
     kind: str  # live | replay
     started: float = field(default_factory=time.time)
-    last: float = field(default_factory=time.time)  # wall time of its last frame
+    last_frame: float = field(default_factory=time.time)  # epoch s
     ended: float | None = None
     drones: dict[str, str] = field(default_factory=dict)  # sid -> name shown
-    asked: dict[str, str] = field(default_factory=dict)  # sid -> name its uplink asked for (before any suffix)
-    owner: dict[str, str] = field(default_factory=dict)  # sid -> source key of the uplink sending as it, if any
+    asked_names: dict[str, str] = field(default_factory=dict)  # sid -> name its uplink asked for (before any suffix)
+    owners: dict[str, str] = field(default_factory=dict)  # sid -> source key of the uplink sending as it, if any
     previous: dict[str, str] = field(default_factory=dict)  # sid -> the sid the drone had before (settings go along)
 
     def info(self) -> dict:
+        """Returns the world as a WorldInfo payload."""
         return {
             "wid": self.wid,
             "mission": self.mission,
@@ -59,14 +61,18 @@ class Joined:
 
 
 class Worlds:
+    """Every world ingest knows, live and replay. Thread-safe: several sources' demux threads join at once."""
+
     def __init__(self, alive: Callable[[str], bool]):
         self.alive = alive  # source key -> that uplink is still connected
-        self.lock = threading.Lock()  # demux threads of several sources assign at once
+        self.lock = threading.Lock()
         self.live: dict[tuple[str, str], World] = {}  # (mission, map) -> its world
         self.by_wid: dict[str, World] = {}
         self.last_sid: dict[tuple[str, str], str] = {}  # (mission, drone name) -> its latest sid, in any world
 
     def join_live(self, mission: str, map_name: str, drone: str, key: str) -> Joined:
+        """Puts the live uplink with source key `key`, flying `drone` in `mission` on `map_name`, into its world,
+        starting the world or adding the drone when needed. Returns where it went."""
         with self.lock:
             w = self.live.get((mission, map_name))
             changed = w is None
@@ -78,29 +84,30 @@ class Worlds:
                 sid = next((s for s, x in w.drones.items() if x == name), None)
                 if sid is None:  # a new drone
                     sid = new_id("d")
-                    w.drones[sid], w.asked[sid] = name, drone
+                    w.drones[sid], w.asked_names[sid] = name, drone
                     if (prev := self.last_sid.get((mission, name))) is not None:
                         w.previous[sid] = prev
                     self.last_sid[(mission, name)] = sid
                     changed = True
                     break
-                owner = w.owner.get(sid)
+                owner = w.owners.get(sid)
                 if owner in (None, key) or not self.alive(owner):  # free, its own, or its uplink came back
                     break
                 n += 1  # another connected uplink flies under this name
                 name = f"{drone}-{n}"
-            w.owner[sid] = key
-            w.last = time.time()
+            w.owners[sid] = key
+            w.last_frame = time.time()
             return Joined(w, sid, name, changed)
 
     def leave(self, wid: str, sid: str) -> None:
-        """The uplink sending as sid went to another world (another map): another uplink may take the name."""
+        """Frees the drone sid in world wid for another uplink: its own uplink moved to another world (map)."""
         with self.lock:
             w = self.by_wid.get(wid)
             if w is not None:
-                w.owner.pop(sid, None)
+                w.owners.pop(sid, None)
 
     def join_replay(self, wid: str, sid: str, mission: str, map_name: str, drone: str) -> Joined:
+        """Registers a replayed drone under the ids sessions gave it. Returns where it went."""
         with self.lock:
             w = self.by_wid.get(wid)
             changed = w is None
@@ -112,22 +119,24 @@ class Worlds:
             return Joined(w, sid, w.drones[sid], changed)
 
     def seen(self, wid: str, t: float) -> None:
-        """A frame of the world arrived."""
+        """Records that a frame of world wid arrived at t."""
         w = self.by_wid.get(wid)
         if w is not None:
-            w.last = t
+            w.last_frame = t
 
     def idle(self, now: float, live_s: float, pushed: set[str], replay_s: float) -> list[str]:
-        """Worlds to end: live ones none of whose drones has sent a frame for live_s, replay ones with no push open
-        (pushed: the replay worlds that have one) for replay_s."""
+        """Returns the ids of the worlds to end: live ones none of whose drones has sent a frame for live_s, and
+        replay ones without an open push (pushed: the replay worlds that have one) for replay_s."""
         with self.lock:
             for wid in pushed:
                 if wid in self.by_wid:
-                    self.by_wid[wid].last = now
-            return [w.wid for w in self.by_wid.values() if now - w.last > (live_s if w.kind == "live" else replay_s)]
+                    self.by_wid[wid].last_frame = now
+            return [
+                w.wid for w in self.by_wid.values() if now - w.last_frame > (live_s if w.kind == "live" else replay_s)
+            ]
 
     def end(self, wid: str) -> World | None:
-        """-> the world, ended and forgotten (None if it had ended already)."""
+        """Ends and forgets world wid. Returns it, or None when it had ended already."""
         with self.lock:
             w = self.by_wid.pop(wid, None)
             if w is None:
@@ -138,7 +147,7 @@ class Worlds:
             return w
 
     def missions(self) -> list[dict]:
-        """The live missions: each with its worlds (one per map) and their drones, for picking one to watch."""
+        """Returns the live missions, each with its worlds (one per map) and their drones."""
         with self.lock:
             out: dict[str, list[dict]] = {}
             for w in self.live.values():
@@ -146,20 +155,20 @@ class Worlds:
         return [{"mission": m, "worlds": ws} for m, ws in sorted(out.items())]
 
     def of_mission(self, mission: str) -> list[dict]:
-        """The live worlds of a mission (one per map), for a viewer that starts following it."""
+        """Returns the live worlds of a mission, one per map."""
         with self.lock:
             return [w.info() for w in self.live.values() if w.mission == mission]
 
     def truth_ids(self, mission: str, drone: str, host: str) -> tuple[str, str] | None:
-        """-> (wid, sid) of the live drone an uplink's truth belongs to, or None before its first frame.
+        """Returns (wid, sid) of the live drone an uplink's truth belongs to, or None before its first frame.
         Truth comes from its own socket, so it is found by names: of two uplinks under one name, the one on the
         truth's host; of one drone in two worlds (it changed maps), the one still connected."""
         with self.lock:
             hits = [
-                (w.wid, sid, w.owner.get(sid, ""))
+                (w.wid, sid, w.owners.get(sid, ""))
                 for w in self.live.values()
                 if w.mission == mission
-                for sid, asked in w.asked.items()
+                for sid, asked in w.asked_names.items()
                 if asked == drone
             ]
         if not hits:
@@ -169,6 +178,6 @@ class Worlds:
 
 
 def _host(key: str) -> str:
-    """ "udp:10.0.0.5:51234" -> "10.0.0.5" """
+    """Returns the host of a source key: "udp:10.0.0.5:51234" -> "10.0.0.5"."""
     parts = key.split(":")
     return ":".join(parts[1:-1]) if len(parts) > 2 else ""

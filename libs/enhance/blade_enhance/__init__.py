@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 import math
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from PIL import Image
 
 TARGET = 0.48  # median luma after correction
 SAT = 1.05  # saturation boost
@@ -11,10 +15,9 @@ MAX_GAIN = 2.5  # never stretch more than this
 WB = 0.25  # share of per-channel tint removal
 
 
-def enhance(im):
-    """PIL image -> corrected PIL RGB image (same size)."""
+def enhance(im: Image.Image) -> Image.Image:
+    """Returns the image with the haze stretched out, as RGB of the same size."""
     import numpy as np
-    from PIL import Image
 
     a = np.asarray(im.convert("RGB"), dtype=np.float32) / 255.0
     small = a[::8, ::8].reshape(-1, 3)
@@ -31,4 +34,6 @@ def enhance(im):
     out = out**g
     luma = (out @ w)[..., None]
     out = np.clip(luma + (out - luma) * SAT, 0.0, 1.0)
+    from PIL import Image
+
     return Image.fromarray((out * 255.0 + 0.5).astype(np.uint8))
