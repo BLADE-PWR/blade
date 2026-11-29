@@ -38,14 +38,12 @@ function mainMovement(w: WorldView): string {
 function recentChanges(w: WorldView, now: number): string {
   const since = now - RECENT_S;
   const objects = [...w.objects.values()];
-  return (
-    [
-      count(objects.filter((o) => o.first >= since).length, "new object"),
-      `${objects.filter((o) => o.state === "stale" && o.last >= since).length} lost from view`,
-      count([...w.events.values()].filter((e) => e.t >= since).length, "event"),
-      count([...w.alerts.values()].filter((a) => a.t >= since).length, "new alert"),
-    ].join(", ") + "."
-  );
+  return `${[
+    count(objects.filter((o) => o.first >= since).length, "new object"),
+    `${objects.filter((o) => o.state === "stale" && o.last >= since).length} lost from view`,
+    count([...w.events.values()].filter((e) => e.t >= since).length, "event"),
+    count([...w.alerts.values()].filter((a) => a.t >= since).length, "new alert"),
+  ].join(", ")}.`;
 }
 
 export function Summary({ world, now }: { world: WorldView; now: number }) {

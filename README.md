@@ -39,7 +39,8 @@ Each service has its own README with its API.
 ## Bus subjects
 
 Every message is one envelope (`sid`, `frame`, `wid`, `ts`, `data`). Payload schemas are in
-`contracts/`, generated from `libs/common/blade_common/contracts.py`.
+`contracts/`, generated from `libs/common/blade_common/contracts.py`; the frontend's types are generated from them.
+After changing a contract: `uv run python -m blade_common.contracts`, then `npm run contracts` in `frontend/`.
 
 | Subject | From | Payload |
 |---|---|---|

@@ -23,7 +23,10 @@
       "title": "Ended"
     },
     "kind": {
-      "description": "live | replay",
+      "enum": [
+        "live",
+        "replay"
+      ],
       "title": "Kind",
       "type": "string"
     },
@@ -59,7 +62,9 @@
     "mission",
     "map",
     "kind",
-    "started"
+    "started",
+    "drones",
+    "previous"
   ],
   "title": "WorldInfo",
   "type": "object"

@@ -113,7 +113,11 @@
           "title": "Sigma M"
         },
         "state": {
-          "description": "active | stale (not seen for a few seconds; remembered until expired)",
+          "description": "stale: not seen for a few seconds; remembered until expired",
+          "enum": [
+            "active",
+            "stale"
+          ],
           "title": "State",
           "type": "string"
         },
@@ -204,9 +208,11 @@
         "xy",
         "n_obs",
         "seen_by",
+        "tracks",
         "first",
         "last",
-        "state"
+        "state",
+        "hidden"
       ],
       "title": "WorldObject",
       "type": "object"
@@ -273,6 +279,9 @@
     }
   },
   "required": [
+    "objects",
+    "expired",
+    "forgotten",
     "map"
   ],
   "title": "WorldObjectsData",

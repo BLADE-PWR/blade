@@ -542,6 +542,10 @@ button.danger {
   gap: 4px;
 }
 
+.map-actions button {
+  background: rgba(13, 16, 21, 0.9);
+}
+
 .map-tools > div > button {
   min-width: 80px; /* Layers and Export alike */
 }
@@ -576,10 +580,6 @@ button.danger {
   flex-direction: column;
   align-items: flex-end;
   gap: 4px;
-}
-
-.map-actions button {
-  background: rgba(13, 16, 21, 0.9);
 }
 
 .map-away {

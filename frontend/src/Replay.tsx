@@ -1,6 +1,6 @@
 // The replay bar: recording, position, pause, step, jumps and speed. One replay plays every drone of a mission
 // recording on one clock; the bar drives every replay of the session together.
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { Recording, Replay, Session } from "./contracts";
 import { clock, day, recordingName } from "./format";
@@ -36,7 +36,7 @@ type Props = {
 export function ReplayBar({ session, onSwitch, onSeek, onState, onGone }: Props) {
   /** Note how the replays are now; a jump this tab did not see coming (a loop, a seek from another tab, Play at the
    * end starting over) clears what the drones show, like a jump made here. */
-  const update = (rs: Replay[], ownJump = false) => {
+  const update = useCallback((rs: Replay[], ownJump = false) => {
     for (const r of rs) {
       const last = seen.current.get(r.wid);
       if (!ownJump && last && last.generation !== r.generation) {
@@ -44,7 +44,7 @@ export function ReplayBar({ session, onSwitch, onSeek, onState, onGone }: Props)
       }
       seen.current.set(r.wid, { generation: r.generation, position: r.position_s });
     }
-  };
+  }, []);
   const wids = session.replays.map((r) => r.wid).join(",");
   const [replays, setReplays] = useState<Replay[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -81,7 +81,7 @@ export function ReplayBar({ session, onSwitch, onSeek, onState, onGone }: Props)
       stopped = true;
       clearInterval(timer);
     };
-  }, [wids]);
+  }, [wids, update]);
 
   useEffect(() => onState(replays), [replays, onState]);
 
@@ -167,6 +167,7 @@ export function ReplayBar({ session, onSwitch, onSeek, onState, onGone }: Props)
 
   const playPause = () => control(() => ({ paused: !first.paused }));
   const nextFrame = () => control(() => ({ step: 1 })); // while playing too: a step pauses first
+  // biome-ignore lint/correctness/noComponentHookFactories: ArrowLeft and ArrowRight are key names, not components
   keys.current = { " ": playPause, ".": nextFrame, ArrowLeft: () => jump(-JUMP_S), ArrowRight: () => jump(JUMP_S) };
 
   return (
@@ -246,7 +247,13 @@ export function RecordingSelect({ current, onPick }: { current?: string; onPick:
   return (
     <label>
       <span className="muted">Recording </span>
-      <select value={current ?? ""} onChange={(e) => onPick(recordings.find((r) => r.id === e.target.value)!)}>
+      <select
+        value={current ?? ""}
+        onChange={(e) => {
+          const rec = recordings.find((r) => r.id === e.target.value);
+          if (rec) onPick(rec);
+        }}
+      >
         {!current && (
           <option value="" disabled>
             {recordings.length ? "choose a recording" : "no recordings"}

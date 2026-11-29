@@ -122,6 +122,7 @@ export function Operator({ sit, sid, main, onMain, onDrone, filter, onFilter }: 
           <section className="panel details" aria-label="Object details">
             {object ? (
               <Details
+                key={object.oid}
                 sit={sit}
                 object={object}
                 onCentre={() => setCentre({ xy: object.xy, at: Date.now() })}
@@ -203,7 +204,7 @@ function BottomBar({ sit, sid, filter, onFilter }: BarProps) {
         <input type="checkbox" checked={filter.stale} onChange={() => onFilter({ ...filter, stale: !filter.stale })} />
         Not seen now
       </label>
-      <div className="diag mono push" aria-label="Stage times">
+      <div className="diag mono push" role="group" aria-label="Stage times">
         {drone &&
           stageTimes(drone).map(([stage, s]) => (
             <span key={stage}>
@@ -287,10 +288,6 @@ function Details({ sit, object: o, onCentre, onVideo }: DetailsProps) {
   const url = crop?.preview.url;
 
   useEffect(() => {
-    canvas.current?.getContext("2d")?.clearRect(0, 0, CROP_PX, CROP_PX);
-  }, [o.oid]);
-
-  useEffect(() => {
     if (!url) return;
     const img = new Image();
     img.onload = () => canvas.current?.getContext("2d")?.drawImage(img, sx, sy, side, side, 0, 0, CROP_PX, CROP_PX);
@@ -325,7 +322,7 @@ function Details({ sit, object: o, onCentre, onVideo }: DetailsProps) {
           </div>
           <div>
             <dt>Uncertainty</dt>
-            <dd className="mono">{o.sigma_m === null ? "none" : `± ${o.sigma_m.toFixed(1)} m (1σ)`}</dd>
+            <dd className="mono">{o.sigma_m == null ? "none" : `± ${o.sigma_m.toFixed(1)} m (1σ)`}</dd>
           </div>
           <div>
             <dt>Box confidence</dt>

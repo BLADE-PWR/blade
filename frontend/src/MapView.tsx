@@ -127,7 +127,7 @@ function droneIcon(name: string, focus: boolean): L.DivIcon {
   return L.divIcon({
     className: `sym drone${focus ? " focus" : ""}`,
     iconSize: [SYMBOL_PX * 1.5, SYMBOL_PX * 1.5],
-    html: symbolSvg(DRONE_SIDC) + `<span class="sym-label">${name}</span>`,
+    html: `${symbolSvg(DRONE_SIDC)}<span class="sym-label">${name}</span>`,
   });
 }
 
@@ -242,7 +242,7 @@ function drawObjects(
   for (const o of objects) {
     const sel = o.oid === selected;
     if (layers.motion) drawMotion(group, o, sel, now);
-    if (layers.uncertainty && o.sigma_m !== null && (sel || o.sigma_m >= UNCERTAIN_M)) {
+    if (layers.uncertainty && o.sigma_m != null && (sel || o.sigma_m >= UNCERTAIN_M)) {
       L.circle(ll(o.xy), {
         radius: CONE_K * o.sigma_m,
         color: "#ffffff",
@@ -384,7 +384,7 @@ function drawTruth(group: L.LayerGroup, w: WorldView): void {
   for (const t of w.truth) {
     const match = t.oid ? w.objects.get(t.oid) : undefined;
     if (match) L.polyline([ll(t.xy), ll(match.xy)], { color: "#ffffff", weight: 1, dashArray: "3 3" }).addTo(group);
-    const html = t.err_m === undefined ? "" : `<span class="sym-label">${t.err_m.toFixed(0)} m</span>`;
+    const html = t.err_m == null ? "" : `<span class="sym-label">${t.err_m.toFixed(0)} m</span>`;
     const className = t.in_view === false ? "truth unseen" : "truth";
     L.marker(ll(t.xy), { interactive: false, icon: L.divIcon({ className, iconSize: [14, 14], html }) }).addTo(group);
   }

@@ -77,7 +77,7 @@ export function ObjectList({ objects, selected, onSelect, now }: ObjectProps) {
               </strong>
               <span className="muted">
                 {seenAs(o)}, last seen {ago(o.last, now)}
-                {o.sigma_m !== null && `, ± ${o.sigma_m.toFixed(1)} m`}
+                {o.sigma_m != null && `, ± ${o.sigma_m.toFixed(1)} m`}
               </span>
             </span>
           </button>
@@ -130,7 +130,7 @@ export function Timeline({ events, alerts, onPick, now, name }: TimelineProps) {
       {entries.map((x) => (
         <li key={x.key}>
           <button className={x.alert?.state === "cleared" ? "row stale" : "row"} onClick={() => x.xy && onPick(x.xy)}>
-            {x.alert ? <SeverityIcon severity={x.alert.severity} /> : <EventDot kind={x.kind!} />}
+            {x.alert ? <SeverityIcon severity={x.alert.severity} /> : <EventDot kind={x.kind ?? ""} />}
             <span className="row-text">
               <strong>{x.title}</strong>
               <span className="muted">

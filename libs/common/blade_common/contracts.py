@@ -8,13 +8,15 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+from pydantic.json_schema import GenerateJsonSchema
 
 Vec2 = tuple[float, float]
 Vec3 = tuple[float, float, float]
 Box = tuple[float, float, float, float]  # x1, y1, x2, y2 in tel.image pixels
+Severity = Literal["info", "notice", "warning"]
 
 
 class _Open(BaseModel):
@@ -185,7 +187,7 @@ class WorldObject(BaseModel):
         "plus the recording time played since"
     )
     last: float = Field(description="world clock, s")
-    state: str = Field(description="active | stale (not seen for a few seconds; remembered until expired)")
+    state: Literal["active", "stale"] = Field(description="stale: not seen for a few seconds; remembered until expired")
     hidden: bool = Field(default=False, description="stale, and a working camera watched its spot without finding it")
 
 
@@ -223,14 +225,14 @@ class Alert(BaseModel):
 
     aid: str
     rule: str
-    severity: str = Field(description="info | notice | warning")
+    severity: Severity
     title: str
     explanation: str
     objects: list[str] = Field(default_factory=list)
     confidence: float | None = None
     xy: Vec2 | None = None
     t: float
-    state: str = Field(default="active", description="active | cleared")
+    state: Literal["active", "cleared"] = "active"
 
 
 class AlertsData(BaseModel):
@@ -309,7 +311,7 @@ class WorldInfo(BaseModel):
     wid: str
     mission: str = Field(description="the mission's name; a replay's is the recorded one")
     map: str
-    kind: str = Field(description="live | replay")
+    kind: Literal["live", "replay"]
     started: float = Field(description="epoch s")
     ended: float | None = Field(
         default=None, description="epoch s; set once, in the world's last message: services drop it"
@@ -358,9 +360,18 @@ SUBJECTS: dict[str, type[BaseModel]] = {
 }
 
 
+class _SentSchema(GenerateJsonSchema):
+    """Schemas of the messages as the services send them: with exclude_none, so a field that is None is left out.
+    A field is required unless its default is None (hidden=False or objects=[] are always sent)."""
+
+    def field_is_required(self, field: Any, total: bool) -> bool:
+        s = field["schema"]
+        return s["type"] != "default" or s.get("default") is not None or "default_factory" in s
+
+
 def schemas() -> dict[str, dict]:
     """Returns the JSON schema of every subject's payload, by subject."""
-    return {name: model.model_json_schema() for name, model in SUBJECTS.items()}
+    return {name: model.model_json_schema(schema_generator=_SentSchema) for name, model in SUBJECTS.items()}
 
 
 def write_schemas(out: Path) -> list[Path]:

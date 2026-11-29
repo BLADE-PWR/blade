@@ -42,7 +42,9 @@
         }
       },
       "required": [
-        "n"
+        "n",
+        "detected",
+        "in_view"
       ],
       "title": "GroupEval",
       "type": "object"
@@ -221,7 +223,8 @@
       "required": [
         "truth_id",
         "grp",
-        "xy"
+        "xy",
+        "in_view"
       ],
       "title": "TruthMatch",
       "type": "object"
@@ -279,7 +282,9 @@
   "required": [
     "window_s",
     "groups",
-    "truth"
+    "prediction",
+    "truth",
+    "false_objects"
   ],
   "title": "EvalData",
   "type": "object"
