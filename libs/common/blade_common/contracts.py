@@ -33,6 +33,10 @@ class Envelope(BaseModel):
     )
     data: dict[str, Any] = Field(default_factory=dict)
 
+    def stamp_s(self, name: str) -> float | None:
+        v = self.ts.get(name)
+        return v if isinstance(v, int | float) else None
+
 
 class Camera(_Open):
     pos_asl: Vec3

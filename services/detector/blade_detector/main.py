@@ -12,16 +12,20 @@ import shutil
 import time
 import zipfile
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from pathlib import Path
+from typing import NoReturn
 
 import cv2
 import numpy as np
 from fastapi import FastAPI, HTTPException, UploadFile
+from nats.aio.client import Client as NATS
+from nats.aio.msg import Msg
 from pydantic import BaseModel, Field
 
 from blade_common import ports
 from blade_common.bus import close, connect, decode, forward, now, publish
-from blade_common.contracts import DetectionsData
+from blade_common.contracts import DetectionsData, Envelope
 from blade_common.service import Diag, env_float, env_int, env_str, run_app
 from blade_common.util import extract_folder, find_in_zip
 
@@ -51,20 +55,29 @@ def default_routing() -> Routing:
     return Routing(models=[Entry(model=m) for m in AUTO_MODELS])
 
 
+@dataclass
+class Frame:
+    sid: str
+    env: Envelope
+    jpeg: bytes
+    t_in: float
+
+
 class Detector:
+    nc: NATS  # set at startup
+
     def __init__(self):
         self.packages: dict[str, ModelPackage] = {}
         self.tried: set[Path] = set()  # package folders of MODELS_DIR already loaded (or found bad)
         self.trackers: dict[tuple[str, str], StreamTracker] = {}
         self.top_tid: dict[str, int] = {}  # sid -> highest track id sent, where its next tracker continues
-        self.slots: dict[str, tuple] = {}  # sid -> (env, jpeg, t_in), newest wins
+        self.slots: dict[str, Frame] = {}  # sid -> its newest frame not yet run
         self.ready = asyncio.Event()
         self.oracle = Oracle()
         self.diag = Diag("detector")
-        self.nc = None
         self.cluster = Cluster()
         self.router = Router()
-        self.last_frame: dict[str, float] = {}
+        self.last_frame: dict[str, float] = {}  # sid -> when its last frame arrived
         self.accepted: dict[str, float] = {}  # sid -> when the last live frame was taken
 
     def model_for(self, sid: str) -> str:
@@ -75,18 +88,16 @@ class Detector:
         return self.cluster.routing or default_routing()
 
     def routing_view(self, routing: Routing | None = None) -> dict:
-        """GET /routing: the routing in force, and whether it is one set in the UI rather than AUTO_MODELS."""
         return describe(routing or self.routing(), self.packages) | {"custom": self.cluster.routing is not None}
 
     def auto_state(self, sid: str) -> dict | None:
-        """What auto runs for a stream ({active, px}). Only the replica that runs the stream routes it; the others
-        read it from that replica's heartbeat, so any replica answers for any stream."""
+        """Only the replica running the stream routes it, the others read its heartbeat."""
         if not self.cluster.mine(sid):
             return self.cluster.peers.get(self.cluster.owner(sid) or "", {}).get("auto", {}).get(sid)
         c = self.router.current(sid)
         return None if c is None else {"active": c.model, "px": None if c.px is None else round(c.px, 1)}
 
-    def resolve(self, sid: str, env, t: float) -> str:
+    def resolve(self, sid: str, env: Envelope, t: float) -> str:
         mid = self.model_for(sid)
         if mid != AUTO:
             return mid
@@ -101,8 +112,7 @@ class Detector:
         return pick.model or NO_MODEL
 
     def load_new_packages(self) -> list[str]:
-        """Packages that appeared in MODELS_DIR since the last look. POST /models unpacks a zip on the one replica
-        the gateway reaches; the folder is shared, so the other replicas load it from here."""
+        """The models folder is shared, so a zip uploaded to one replica gets loaded here by the others."""
         new = [p for p in find_packages(MODELS_DIR, self.tried).values() if p.id not in self.packages]
         for p in new:
             self.packages[p.id] = p
@@ -118,7 +128,7 @@ class Detector:
                 log.exception("model scan")
 
     def use_loaded_for_auto(self) -> None:
-        """When none of AUTO_MODELS is loaded, auto runs the first model there is: better than empty frames."""
+        """Better than empty frames when none of AUTO_MODELS is loaded."""
         if self.packages and not any(m in self.packages for m in AUTO_MODELS):
             AUTO_MODELS[:] = list(self.packages)[:1]
             log.error("no AUTO_MODELS package found in %s: auto uses %s", MODELS_DIR, AUTO_MODELS[0])
@@ -149,10 +159,10 @@ class Detector:
             self.trackers[key] = StreamTracker(pkg.tracker_args, self.top_tid.get(sid, 0))
         return self.trackers[key]
 
-    async def on_frame(self, msg) -> None:
+    async def on_frame(self, msg: Msg) -> None:
         env, jpeg = decode(msg)
         sid = env.sid
-        if not self.cluster.mine(sid):
+        if not sid or jpeg is None or not self.cluster.mine(sid):
             return
         t = now()
         self.diag.got(sid)
@@ -163,12 +173,11 @@ class Detector:
         self.accepted[sid] = t
         if sid in self.slots:
             self.diag.drop(sid)
-        self.slots[sid] = (env, jpeg, t)
+        self.slots[sid] = Frame(sid, env, jpeg, t)
         self.ready.set()
 
-    async def on_world_info(self, msg) -> None:
-        """A drone that had another stream id before (it reconnected after its world ended, or changed maps) keeps
-        its model and threshold; the streams of an ended world are forgotten."""
+    async def on_world_info(self, msg: Msg) -> None:
+        """A drone that reconnects gets a new sid, so its settings move with it."""
         env, _ = decode(msg)
         w = env.data
         for sid, old in (w.get("previous") or {}).items():
@@ -181,8 +190,10 @@ class Detector:
                     d.pop(sid, None)
                 self.router.forget(sid)
 
-    async def on_truth(self, msg) -> None:
+    async def on_truth(self, msg: Msg) -> None:
         env, _ = decode(msg)
+        if not env.sid:
+            return
         if msg.subject.startswith("registry."):
             self.oracle.on_spawn(env.sid, env.data)
         else:
@@ -193,56 +204,56 @@ class Detector:
             await self.ready.wait()
             self.ready.clear()
             work, self.slots = self.slots, {}
-            by_model: dict[str, list] = {}
-            for sid, item in work.items():
-                by_model.setdefault(self.resolve(sid, item[0], item[2]), []).append((sid, *item))
-            for model_id, items in by_model.items():
-                for k in range(0, len(items), MAX_BATCH):
+            by_model: dict[str, list[Frame]] = {}
+            for sid, f in work.items():
+                by_model.setdefault(self.resolve(sid, f.env, f.t_in), []).append(f)
+            for model_id, frames in by_model.items():
+                for k in range(0, len(frames), MAX_BATCH):
                     try:
-                        results = await asyncio.to_thread(self.process, model_id, items[k : k + MAX_BATCH])
+                        results = await asyncio.to_thread(self.process, model_id, frames[k : k + MAX_BATCH])
                     except Exception:
                         log.exception("%s: batch failed", model_id)
                         continue
                     for env in results:
                         await publish(self.nc, f"detections.{env.sid}", env)
-                        self.diag.sent(env.sid, latency_s=now() - env.ts.get("capture", now()))
+                        self.diag.sent(env.sid or "", latency_s=now() - (env.stamp_s("capture") or now()))
             for sid in work:
                 self.diag.queue(sid, int(sid in self.slots))
 
     @staticmethod
-    def frame_of(env, model: str, dets: list, t_in: float):
+    def detections(env: Envelope, model: str, dets: list, t_in: float) -> Envelope:
         tel = env.data["tel"]
         data = DetectionsData(model=model, img=(tel["image"]["w"], tel["image"]["h"]), dets=dets, tel=tel)
         return forward(env, data.model_dump(exclude_none=True), "detector", t_in)
 
-    def process(self, model_id: str, items: list) -> list:
-        out = []
+    def process(self, model_id: str, frames: list[Frame]) -> list[Envelope]:
         if model_id == NO_MODEL:  # no model covers the scale: say so with a frame that has no boxes
-            for sid, env, _jpeg, t_in in items:
-                out.append(self.frame_of(env, NO_MODEL, [], t_in))
-                self.diag.skip(sid)
-            return out
+            for f in frames:
+                self.diag.skip(f.sid)
+            return [self.detections(f.env, NO_MODEL, [], f.t_in) for f in frames]
         if model_id in ORACLE_IDS:
             return [
-                self.frame_of(env, Oracle.id, self.oracle.detect(sid, env.data["tel"]), t_in)
-                for sid, env, _jpeg, t_in in items
+                self.detections(f.env, Oracle.id, self.oracle.detect(f.sid, f.env.data["tel"]), f.t_in) for f in frames
             ]
         pkg = self.packages.get(model_id)
         if pkg is None:
             raise RuntimeError(f"no model package {model_id} in {MODELS_DIR}")
-        imgs = [cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR) for _, _, jpeg, _ in items]
-        groups: dict[tuple, list[int]] = {}
-        for i, (im, (_, env, _, _)) in enumerate(zip(imgs, items)):
-            size = auto_imgsz(pkg.imgsz, pkg.auto_imgsz, env.data["tel"], im.shape[1], im.shape[0])
-            groups.setdefault((im.shape, size), []).append(i)
-        results: list = [None] * len(items)
+        decoded = [(f, cv2.imdecode(np.frombuffer(f.jpeg, np.uint8), cv2.IMREAD_COLOR)) for f in frames]
+        ok: list[tuple[Frame, np.ndarray]] = [(f, img) for f, img in decoded if img is not None]
+        groups: dict[tuple, list[int]] = {}  # (image shape, input size) -> indices into ok: one batch each
+        for i, (f, img) in enumerate(ok):
+            size = auto_imgsz(pkg.imgsz, pkg.auto_imgsz, f.env.data["tel"], img.shape[1], img.shape[0])
+            groups.setdefault((img.shape, size), []).append(i)
+        results: list = [None] * len(ok)
         for (_, size), idx in groups.items():
-            for i, r in zip(idx, detect_batch(pkg, [imgs[i] for i in idx], pkg.conf_track, imgsz=size)):
+            for i, r in zip(idx, detect_batch(pkg, [ok[i][1] for i in idx], pkg.conf_track, imgsz=size)):
                 results[i] = r
-        for (sid, env, _jpeg, t_in), img, (xyxy, conf, cls) in zip(items, imgs, results):
+        out = []
+        for (f, img), (xyxy, conf, cls) in zip(ok, results):
+            sid, env, t_in = f.sid, f.env, f.t_in
             tel = env.data["tel"]
-            W, H = tel["image"]["w"], tel["image"]["h"]
-            sx, sy = W / img.shape[1], H / img.shape[0]
+            w, h = tel["image"]["w"], tel["image"]["h"]
+            sx, sy = w / img.shape[1], h / img.shape[0]
             keep = ~too_big(pkg.max_m, tel, xyxy, conf, cls, sx, sy)
             xyxy, conf, cls = xyxy[keep], conf[keep], cls[keep]
             rows = self.tracker(sid, pkg).update(xyxy, conf, cls, img)
@@ -256,12 +267,14 @@ class Detector:
             for i in range(len(conf)):
                 if i not in used and conf[i] >= max(floor, pkg.conf_detect):
                     dets.append(_det(pkg, int(cls[i]), float(conf[i]), xyxy[i], sx, sy, None))
-            data = DetectionsData(model=pkg.id, img=(W, H), dets=dets, tel=tel)
+            data = DetectionsData(model=pkg.id, img=(w, h), dets=dets, tel=tel)
             out.append(forward(env, data.model_dump(exclude_none=True), "detector", t_in))
         return out
 
 
-def _det(pkg: ModelPackage, c: int, conf: float, box, sx: float, sy: float, tid: int | None) -> dict:
+def _det(
+    pkg: ModelPackage, c: int, conf: float, box: np.ndarray | tuple, sx: float, sy: float, tid: int | None
+) -> dict:
     x1, y1, x2, y2 = box
     return {
         "tid": tid,
@@ -330,6 +343,7 @@ async def model(mid: str):
 
 @app.post("/models")
 async def upload_model(file: UploadFile):
+    """Zip with model.yaml, model.onnx and tracker.yaml."""
     z = zipfile.ZipFile(io.BytesIO(await file.read()))
     prefix = find_in_zip(z, "model.yaml")
     if prefix is None:
@@ -381,8 +395,7 @@ async def get_routing():
 
 @app.put("/routing")
 async def set_routing(routing: Routing):
-    """The models the auto mode chooses from, in priority order, with the ranges (min_px, max_px) it uses.
-    Each model must be loaded on every live replica, or the streams of the others would skip it."""
+    """Each model must be loaded on every live replica."""
     for e in routing.models:
         if e.model not in svc.packages:
             _404(e.model)
@@ -446,7 +459,7 @@ async def detect_one(file: UploadFile, model: str | None = None, conf: float | N
     }
 
 
-def _404(what):
+def _404(what: str) -> NoReturn:
     raise HTTPException(404, f"not found: {what}")
 
 

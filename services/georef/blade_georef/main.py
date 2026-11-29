@@ -7,8 +7,10 @@ import asyncio
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any
 
 from fastapi import FastAPI, HTTPException
+from nats.aio.msg import Msg
 from pydantic import BaseModel
 
 from blade_common import ports
@@ -22,32 +24,34 @@ from .project import project_frame
 log = logging.getLogger("georef")
 MAPS_DIR = Path(env_str("MAPS_DIR", "maps"))
 
-state: dict = {"nc": None}
+state: dict[str, Any] = {}  # set at startup
 packages: dict[str, MapPackage] = {}
 missing: set[str] = set()  # maps a drone reported that have no package, logged once
 diag = Diag("georef")
 
 
-async def on_detections(msg) -> None:
+async def on_detections(msg: Msg) -> None:
     t_in = now()
     env, _ = decode(msg)
-    data = env.data
+    sid, data = env.sid, env.data
+    if not sid:
+        return
     name = data["tel"]["map"]
     pkg = packages.get(name)
     if pkg is None:  # still published (no points), so the world sees the drone
         if name not in missing:
             missing.add(name)
             log.warning(
-                "%s is on map %s, which has no package in %s: its detections are not placed", env.sid, name, MAPS_DIR
+                "%s is on map %s, which has no package in %s: its detections are not placed", sid, name, MAPS_DIR
             )
         geo = {"camera": data["tel"]["camera"]["pos_asl"], "footprint": [], "pts": []}
     else:
         geo = await asyncio.to_thread(project_frame, pkg.terrain, data["tel"], data["dets"])
     geo |= {"map": name, "model": data.get("model")}
     out = forward(env, GeoData.model_validate(geo).model_dump(exclude_none=True), "georef", t_in)
-    await publish(state["nc"], f"geo.{env.sid}", out)
-    diag.got(env.sid)
-    diag.sent(env.sid, latency_s=now() - env.ts.get("capture", now()))
+    await publish(state["nc"], f"geo.{sid}", out)
+    diag.got(sid)
+    diag.sent(sid, latency_s=now() - (env.stamp_s("capture") or now()))
 
 
 @asynccontextmanager

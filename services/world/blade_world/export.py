@@ -7,11 +7,11 @@ import math
 import xml.etree.ElementTree as ET
 from datetime import UTC, datetime
 
+from blade_common.contracts import Vec2
 from blade_common.geo import to_latlon
 
 
 def points(map_name: str, objects: list[dict], events: list[dict]) -> list[dict]:
-    """One {name, lat, lon, props} per object and event of a world snapshot."""
     out = []
     for o in objects:
         props = {
@@ -75,7 +75,7 @@ def kml(pts: list[dict], title: str) -> bytes:
     return ET.tostring(root, encoding="utf-8", xml_declaration=True)
 
 
-def _point(map_name: str, name: str, xy, props: dict) -> dict:
+def _point(map_name: str, name: str, xy: Vec2, props: dict) -> dict:
     lat, lon = to_latlon(map_name, *xy)
     return {
         "name": name,

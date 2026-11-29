@@ -1,7 +1,7 @@
 import numpy as np
 
 from blade_world.clock import WorldClock
-from blade_world.fusion import GAP_S, MANEUVER, World
+from blade_world.fusion import MANEUVER, STITCH_GAP_S, World
 
 
 def pt(tid, x, y, cls="soldier_standing", grp="soldier", sigma=2.0):
@@ -160,7 +160,7 @@ def test_one_frame_false_positive_never_reaches_the_map():
         tracked = [tank(1, 500, 500)] + ([tank(2, 700, 300)] if k < 2 else [])  # a 2-frame false positive
         changed, _ = w.observe("s1", tracked, k / 10)
         assert [o.oid for o in changed] == (["w-0001"] if k >= 4 else [])
-    w.sweep(1.0 + GAP_S)
+    w.sweep(1.0 + STITCH_GAP_S)
     assert list(w.objects) == ["w-0001"] and w.stats["dropped"] == 1
     assert [o.oid for o in w.published()] == ["w-0001"] and w.smoothed_counts(3.1) == {"tank": 1.0}
 

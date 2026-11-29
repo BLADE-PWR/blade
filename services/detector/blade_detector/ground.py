@@ -15,8 +15,7 @@ MIN_STRONG = 3
 
 
 def metres_per_px(tel: dict, xyxy: np.ndarray) -> np.ndarray:
-    """Metres per tel image pixel at each box: centre pixel angle x depth along the optical axis of where the box's
-    bottom centre meets flat ground through the rangefinder point. NaN without a range or above the horizon."""
+    """Metres per tel pixel at each box, NaN without a laser range."""
     rng = tel.get("laser_range_m") or 0.0
     if not rng > 0 or not len(xyxy):
         return np.full(len(xyxy), np.nan)
@@ -31,9 +30,7 @@ def metres_per_px(tel: dict, xyxy: np.ndarray) -> np.ndarray:
 def too_big(
     max_m: np.ndarray, tel: dict, xyxy: np.ndarray, conf: np.ndarray, cls: np.ndarray, sx: float, sy: float
 ) -> np.ndarray:
-    """Boxes (decoded image pixels, scaled by sx, sy to tel pixels) whose longer side is longer on the ground than
-    max_m[cls]. When most confident boxes of the frame look too big, the telemetry is wrong (another scene, zoom
-    lag), not the boxes, so the frame keeps them all."""
+    """If most confident boxes look too big, the telemetry is wrong, not the boxes, so all are kept."""
     if not len(xyxy) or np.isinf(max_m).all():
         return np.zeros(len(xyxy), bool)
     b = xyxy * np.array([sx, sy, sx, sy])
@@ -47,9 +44,7 @@ def too_big(
 
 
 def px_on_target(tel: dict, object_m: float, imgsz: int, img_w: int, img_h: int) -> float:
-    """Pixels an object of object_m metres at the rangefinder point takes at a model input of imgsz (the frame's
-    longer side scaled to it). NaN without a range. Depends on the zoom (hfov) and the range, not on the stream's
-    resolution, which the model's input size replaces."""
+    """Pixels an object of object_m metres at the laser point takes at model input imgsz."""
     rng = tel.get("laser_range_m") or 0.0
     if not rng > 0:
         return math.nan
@@ -58,8 +53,6 @@ def px_on_target(tel: dict, object_m: float, imgsz: int, img_w: int, img_h: int)
 
 
 def auto_imgsz(base: int, auto: dict, tel: dict, img_w: int, img_h: int) -> int:
-    """Model input size (multiple of 128, base..auto["max"]) at which an object of auto["object_m"] metres at the
-    rangefinder point is auto["min_px"] px. base without a range."""
     unit = px_on_target(tel, auto["object_m"], 1, img_w, img_h) if auto else math.nan
     if not unit > 0:
         return base

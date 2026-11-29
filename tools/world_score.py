@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """How well the world model keeps one object per real object, scored against sim truth. `capture` saves
 geo.<sid> and truth.<sid> of a replay; `score` runs them through fusion.World offline, with fusion.py
-constants overridden by --set (e.g. --set GAP_S=3). "per true" 1.0 means every real object kept one ID."""
+constants overridden by --set (e.g. --set STITCH_GAP_S=3). "per true" 1.0 means every real object kept one ID."""
 
 from __future__ import annotations
 
@@ -114,7 +114,7 @@ def score(args) -> int:
         for o in changed:
             ever[o.oid] = o
             tracks_of[o.oid] |= set(o.tracks)
-            g = fusion.assoc(o.grp)
+            g = fusion.match_class(o.grp)
             pairs += [
                 (math.dist(o.x[:2], tr["pos_asl"][:2]), o.oid, tr["id"], g)
                 for tr in objs
@@ -136,7 +136,7 @@ def score(args) -> int:
     head = ("group", "true", "world", "per true", "split", "wrong merge", "no truth")
     print(f"{head[0]:8s} " + " ".join(f"{h:>{n}s}" for h, n in zip(head[1:], (5, 6, 8, 6, 12, 9))))
     for g in sorted(seen_truth):
-        oids = [oid for oid, o in ever.items() if fusion.assoc(o.grp) == g and o.n >= MIN_OBS]
+        oids = [oid for oid, o in ever.items() if fusion.match_class(o.grp) == g and o.n >= MIN_OBS]
         owner = {oid: labels[oid].most_common(1)[0][0] for oid in oids if labels[oid]}
         split = sum(1 for tid in seen_truth[g] if sum(1 for v in owner.values() if v == tid) > 1)
         wrong = sum(

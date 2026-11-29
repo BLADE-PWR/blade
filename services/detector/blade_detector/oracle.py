@@ -28,6 +28,8 @@ VEHICLE_CLS = {
 
 
 class Oracle:
+    """Boxes a perfect detector would draw, from sim truth."""
+
     id = "oracle@1"
 
     def __init__(self):
@@ -52,7 +54,7 @@ class Oracle:
         best = max((f for f in q if f <= frame), default=None)
         objs = q[best] if best is not None else q[next(iter(q))]
         cam = Camera(tel)
-        W, H = cam.width, cam.height
+        w, h = cam.width, cam.height
         out = []
         for o in objs:
             pos, stance = o["pos_asl"], o.get("stance")
@@ -84,13 +86,13 @@ class Oracle:
                 continue
             x1, y1 = px.min(0)
             x2, y2 = px.max(0)
-            if x2 < 0 or y2 < 0 or x1 >= W or y1 >= H:
+            if x2 < 0 or y2 < 0 or x1 >= w or y1 >= h:
                 continue
             box = [
-                float(np.clip(x1, 0, W)),
-                float(np.clip(y1, 0, H)),
-                float(np.clip(x2, 0, W)),
-                float(np.clip(y2, 0, H)),
+                float(np.clip(x1, 0, w)),
+                float(np.clip(y1, 0, h)),
+                float(np.clip(x2, 0, w)),
+                float(np.clip(y2, 0, h)),
             ]
             out.append({"tid": int(o["id"]), "cls": cls, "grp": grp, "conf": 1.0, "box": [round(v, 1) for v in box]})
         return out

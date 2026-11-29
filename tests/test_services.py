@@ -346,7 +346,7 @@ async def test_model_switch_does_not_reuse_track_ids(monkeypatch):
     env = Envelope(sid="s1", wid="w", data={"tel": tel})
 
     def tids(model):
-        (out,) = det.svc.process(model, [("s1", env, jpeg, 0.0)])
+        (out,) = det.svc.process(model, [det.Frame("s1", env, jpeg, 0.0)])
         return {d["tid"] for d in out.data["dets"]} - {None}
 
     await det.set_model("s1", det.StreamModel(model="a@1"))
@@ -446,8 +446,8 @@ def test_ingest_gives_live_drones_ids_and_a_replay_keeps_its_own(monkeypatch, pk
 
     ing, sent = im.Ingest(), []
     monkeypatch.setattr(im, "publish", lambda nc, subject, env, blob=None: sent.append((env.sid, env.wid, env.data)))
-    monkeypatch.setattr(ing, "_schedule", lambda coro: coro and coro.close())
-    ing.nc = None  # no NATS: publish is faked  # announce: not run here
+    monkeypatch.setattr(ing, "_schedule", lambda coro: coro and coro.close())  # announce: not run here
+    ing.nc = None  # no NATS: publish is faked
     tel = dict(look_at_tel(pkg.terrain, CENTRE, 1), drone="uav1", mission="m1", t_capture=time.time())
     live = ing.new_source("udp:10.0.0.5:5000", "live")
     replay = Source(key="push:rp", kind="replay", sid_override="rp-1", wid="rw-1", pipe=PipeReader(4))
