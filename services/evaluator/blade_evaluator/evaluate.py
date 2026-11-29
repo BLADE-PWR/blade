@@ -89,8 +89,10 @@ class StreamTruth:
     def spawn(self, rec: dict) -> None:
         self.cls[int(rec["id"])] = rec.get("cls", "")
 
-    def gt(self, rec: dict) -> None:
-        self.frames[int(rec["frame"])] = {int(o[0]): (float(o[1][0]), float(o[1][1])) for o in rec["objs"]}
+    def add_truth(self, rec: dict) -> None:
+        self.frames[int(rec["frame"])] = {
+            int(o["id"]): (float(o["pos_asl"][0]), float(o["pos_asl"][1])) for o in rec["objs"]
+        }
         while len(self.frames) > 120:
             self.frames.popitem(last=False)
 

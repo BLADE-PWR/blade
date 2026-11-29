@@ -81,7 +81,7 @@ class Evaluator:
         if msg.subject.startswith("registry."):
             self.truth[env.sid].spawn(env.data)
         else:
-            self.truth[env.sid].gt(env.data)
+            self.truth[env.sid].add_truth(env.data)
 
     async def on_geo(self, msg) -> None:
         env, _ = decode(msg)

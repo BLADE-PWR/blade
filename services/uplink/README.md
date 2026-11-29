@@ -33,7 +33,7 @@ to `127.0.0.1:5005`.
 |---|---|---|
 | in | UDP 5005 (localhost) | Telemetry and sim truth from the game |
 | out | UDP or TCP 9000 | MPEG-TS: H.264 + one KLV telemetry packet per frame, same PTS. The packet holds two KLV items: blade's JSON record (what the server reads) and the same telemetry as a MISB ST 0601.8 UAS Datalink Local Set, for standard tools (see below) |
-| out | UDP 9100 | Sim truth as JSON: `{"sid", "kind": "gt" \| "spawn" \| "evt", "rec"}` |
+| out | UDP 9100 | Sim truth as JSON: `{"drone", "mission", "kind": "truth" \| "spawn" \| "event", "rec"}` |
 
 ## MISB ST 0601
 
@@ -49,11 +49,11 @@ by fitting each map to the real island it is modelled on with two reference poin
 | 5, 6, 7 | Platform Heading, Pitch, Roll | 0: the camera's whole orientation is in 18-20 |
 | 13, 14, 15 | Sensor Latitude, Longitude, True Altitude | `camera.pos_asl` |
 | 16, 17 | Sensor HFOV, VFOV | `camera.hfov_deg`, `camera.vfov_deg` |
-| 18, 19, 20 | Sensor Relative Azimuth, Elevation, Roll | `camera.x/y/z_axis` |
-| 21 | Slant Range | `range_m` (only with a range) |
-| 23, 24, 25 | Frame Center Latitude, Longitude, Elevation | `pos_asl + range_m * z_axis` (only with a range) |
+| 18, 19, 20 | Sensor Relative Azimuth, Elevation, Roll | `camera.right/up/forward` |
+| 21 | Slant Range | `laser_range_m` (only with a range) |
+| 23, 24, 25 | Frame Center Latitude, Longitude, Elevation | `pos_asl + laser_range_m * forward` (only with a range) |
 | 65 | UAS LS Version Number | 8 |
 | 1 | Checksum | last item |
 
-`frame`, `t_game`, `t_tick`, `image`, `scene`, `map`, `seed` and `region` have no ST 0601 item and travel only in blade's
+`frame`, `t_game`, `t_real`, `image`, `scene`, `map`, `seed` and `location_id` have no ST 0601 item and travel only in blade's
 record. Altitudes are kept to ~0.3 m and angles to ~0.0001 deg or better.

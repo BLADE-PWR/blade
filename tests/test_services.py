@@ -130,7 +130,9 @@ def test_oracle_box_contains_object(pkg):
         objs.append((k + 1, cls, stance, [x, y, float(pkg.terrain.height(x, y))]))
         half = [1.8, 3.5, 1.3] if cls == "tank" else [0.3, 0.3, 0.9]
         o.on_spawn("s", {"id": k + 1, "cls": cls, "bbox_min": [-v for v in half], "bbox_max": half})
-    o.on_gt("s", {"frame": 5, "objs": [[i, p, 30.0, [0, 0, 0], st] for i, _, st, p in objs]})
+    o.on_truth(
+        "s", {"frame": 5, "objs": [{"id": i, "pos_asl": p, "dir_deg": 30.0, "stance": st} for i, _, st, p in objs]}
+    )
     tel = look_at_tel(pkg.terrain, CENTRE, 6)
     dets = o.detect("s", tel)
     assert len(dets) == len(objs)
@@ -187,13 +189,13 @@ def test_stills_import(tmp_path, pkg):
                     "frame": 500 + k,
                     "camera": {
                         "pos_asl": c["pos_asl"],
-                        "right_axis": c["x_axis"],
-                        "up_axis": c["y_axis"],
-                        "forward_axis": c["z_axis"],
+                        "right_axis": c["right"],
+                        "up_axis": c["up"],
+                        "forward_axis": c["forward"],
                         "hfov_deg": c["hfov_deg"],
                         "vfov_deg": c["vfov_deg"],
                     },
-                    "laser_rangefinder": {"range": tel["range_m"]},
+                    "laser_rangefinder": {"range": tel["laser_range_m"]},
                     "objects": [
                         {"type": "soldier", "object_id": 3, "stance": "prone", "ground_pos_asl": [1.0, 2.0, 3.0]}
                     ],
@@ -206,7 +208,7 @@ def test_stills_import(tmp_path, pkg):
     assert m["frames"] == 3 and m["source"] == "stills" and m["map"] == "tiny"
     assert [(d["name"], [s["dir"] for s in d["segments"]]) for d in m["drones"]] == [("stills", ["drone/000"])]
     kinds = [r["kind"] for r in load_truth(out / "drone" / "000")]
-    assert kinds == ["spawn", "gt", "gt", "gt"]
+    assert kinds == ["spawn", "truth", "truth", "truth"]
 
 
 def test_size_filter_drops_boxes_too_big_on_the_ground():
@@ -214,7 +216,7 @@ def test_size_filter_drops_boxes_too_big_on_the_ground():
 
     flat = types.SimpleNamespace(height=lambda x, y: 0.0)
     tel = look_at_tel(flat, (0.0, 0.0), 0)
-    px_per_m = 1 / (Camera(tel).ifov_rad() * tel["range_m"])
+    px_per_m = 1 / (Camera(tel).ifov_rad() * tel["laser_range_m"])
     box = np.array([[320 - 2 * px_per_m, 170, 320 + 2 * px_per_m, 180]])  # 4 m wide, bottom on the aim point
     assert 1 / metres_per_px(tel, box)[0] == pytest.approx(px_per_m, rel=0.02)
     tall = np.array([[318, 180 - 4 * px_per_m, 322, 180]])  # 4 m tall, narrow
@@ -222,7 +224,7 @@ def test_size_filter_drops_boxes_too_big_on_the_ground():
     two = np.repeat(box, 2, 0), np.array([0.9, 0.9]), np.array([0, 1])
     assert too_big(max_m, tel, two[0], *two[1:], 1.0, 1.0).tolist() == [True, False]
     assert too_big(max_m, tel, tall, np.array([0.9]), np.array([0]), 1.0, 1.0).tolist() == [True]
-    assert not too_big(max_m, dict(tel, range_m=None), box, np.array([0.9]), np.array([0]), 1.0, 1.0).any()
+    assert not too_big(max_m, dict(tel, laser_range_m=None), box, np.array([0.9]), np.array([0]), 1.0, 1.0).any()
     # most confident boxes too big: the telemetry is wrong, not the boxes
     many = np.repeat(box, 4, 0), np.full(4, 0.9), np.zeros(4, int)
     assert not too_big(max_m, tel, *many, 1.0, 1.0).any()
@@ -249,13 +251,13 @@ def test_auto_imgsz_brings_small_objects_to_min_px():
     flat = types.SimpleNamespace(height=lambda x, y: 0.0)
     tel = look_at_tel(flat, (0.0, 0.0), 0, w=1280, h=720, hfov=34.0, dist_m=300.0, alt_m=120.0)
     auto = {"max": 2304, "object_m": 7.0, "min_px": 60}
-    px_per_m = 1 / (Camera(tel).ifov_rad() * tel["range_m"])
+    px_per_m = 1 / (Camera(tel).ifov_rad() * tel["laser_range_m"])
     size = auto_imgsz(1280, auto, tel, 1280, 720)
     assert size % 128 == 0 and 7 * px_per_m * size / 1280 >= 60 > 7 * px_per_m * (size - 128) / 1280
     assert auto_imgsz(1280, dict(auto, max=1536), tel, 1280, 720) == 1536
     assert auto_imgsz(1280, auto, dict(tel, camera=dict(tel["camera"], hfov_deg=5.0)), 1280, 720) == 1280
     assert auto_imgsz(1536, {}, tel, 1280, 720) == 1536
-    assert auto_imgsz(1280, auto, dict(tel, range_m=float("nan")), 1280, 720) == 1280
+    assert auto_imgsz(1280, auto, dict(tel, laser_range_m=float("nan")), 1280, 720) == 1280
 
 
 def test_px_on_target_follows_zoom_and_range():
@@ -264,14 +266,16 @@ def test_px_on_target_follows_zoom_and_range():
     flat = types.SimpleNamespace(height=lambda x, y: 0.0)
     tel = look_at_tel(flat, (0.0, 0.0), 0, w=1280, h=720, hfov=34.0, dist_m=300.0, alt_m=120.0)
     px = px_on_target(tel, 1.8, 1280, 1280, 720)
-    px_per_m = 1 / (Camera(tel).ifov_rad() * tel["range_m"])
+    px_per_m = 1 / (Camera(tel).ifov_rad() * tel["laser_range_m"])
     assert px == pytest.approx(1.8 * px_per_m)
     assert px_on_target(tel, 1.8, 1920, 1280, 720) == pytest.approx(1.5 * px)  # the model input scales it
     assert px_on_target(tel, 1.8, 1280, 640, 360) == pytest.approx(px)  # the stream's resolution does not
     zoomed = dict(tel, camera=dict(tel["camera"], hfov_deg=17.0))
     assert px_on_target(zoomed, 1.8, 1280, 1280, 720) > 1.9 * px
-    assert px_on_target(dict(tel, range_m=2 * tel["range_m"]), 1.8, 1280, 1280, 720) == pytest.approx(px / 2)
-    assert math.isnan(px_on_target(dict(tel, range_m=None), 1.8, 1280, 1280, 720))
+    assert px_on_target(dict(tel, laser_range_m=2 * tel["laser_range_m"]), 1.8, 1280, 1280, 720) == pytest.approx(
+        px / 2
+    )
+    assert math.isnan(px_on_target(dict(tel, laser_range_m=None), 1.8, 1280, 1280, 720))
 
 
 def test_rendezvous_is_stable():

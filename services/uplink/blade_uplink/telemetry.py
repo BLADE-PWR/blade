@@ -1,5 +1,4 @@
-"""The zpi_telemetry extension's records from the game, on UDP: tel kept by frame number for pairing with the
-screen, sim truth (spawn, gt, evt) forwarded to the server's truth port."""
+"""Receives the zpi_telemetry records from the game and forwards sim truth to the server."""
 
 from __future__ import annotations
 
@@ -19,8 +18,8 @@ class Telemetry:
         self.wrap = wrap
         self.by_frame: dict[int, dict] = {}  # frame number % wrap -> tel record
         self.spawns: dict[int, dict] = {}  # object id -> spawn record
-        self._gt_parts: dict[int, dict[int, list]] = {}  # frame -> part number -> rows
-        self.counts = {"tel": 0, "gt": 0, "spawn": 0, "evt": 0, "bad": 0}
+        self._truth_parts: dict[int, dict[int, list]] = {}  # frame -> part number -> rows
+        self.counts = {"tel": 0, "truth": 0, "spawn": 0, "event": 0, "bad": 0}
         self.truth_to = truth_to
         self.truth_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.listen_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -45,7 +44,7 @@ class Telemetry:
                 self.counts["bad"] += 1
                 continue
             kind = parts[1].decode(errors="replace")
-            if kind not in ("tel", "gt", "spawn", "evt"):
+            if kind not in ("tel", "truth", "spawn", "event"):
                 continue
             try:
                 rec = json.loads(parts[2].replace(b"\\", b"/"))  # Arma's backslashes are not valid JSON escapes
@@ -58,24 +57,23 @@ class Telemetry:
             elif kind == "spawn":
                 self.spawns[rec["id"]] = rec
                 self._send("spawn", rec)
-            elif kind == "gt":
+            elif kind == "truth":
                 self._reassemble(rec)
             else:
-                self._send("evt", rec)
+                self._send("event", rec)
 
     def _reassemble(self, rec: dict) -> None:
-        """Collects the parts of a frame's gt record (it is split across datagrams) and sends the frame once every
-        part is in."""
+        """A truth record is split across datagrams."""
         frame = rec["frame"]
-        held = self._gt_parts.setdefault(frame, {})
+        held = self._truth_parts.setdefault(frame, {})
         held[rec["part"]] = rec["objs"]
         if len(held) == rec["parts"]:
             objs = [row for k in sorted(held) for row in held[k]]
-            del self._gt_parts[frame]
-            self._send("gt", {"frame": frame, "t_game": rec.get("t_game"), "objs": objs})
-        if len(self._gt_parts) > 64:  # frames whose last parts never came
-            for f in sorted(self._gt_parts)[:-32]:
-                del self._gt_parts[f]
+            del self._truth_parts[frame]
+            self._send("truth", {"frame": frame, "t_game": rec.get("t_game"), "objs": objs})
+        if len(self._truth_parts) > 64:  # frames whose last parts never came
+            for f in sorted(self._truth_parts)[:-32]:
+                del self._truth_parts[f]
 
     def _send(self, kind: str, rec: dict) -> None:
         msg = json.dumps(

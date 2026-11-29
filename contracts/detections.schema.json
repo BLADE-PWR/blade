@@ -3,6 +3,24 @@
     "Camera": {
       "additionalProperties": true,
       "properties": {
+        "forward": {
+          "description": "unit vector along the optical axis",
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Forward",
+          "type": "array"
+        },
         "hfov_deg": {
           "title": "Hfov Deg",
           "type": "number"
@@ -24,70 +42,52 @@
           "title": "Pos Asl",
           "type": "array"
         },
+        "right": {
+          "description": "unit vector",
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Right",
+          "type": "array"
+        },
+        "up": {
+          "description": "unit vector, towards the top of the image",
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Up",
+          "type": "array"
+        },
         "vfov_deg": {
           "title": "Vfov Deg",
           "type": "number"
-        },
-        "x_axis": {
-          "description": "right, unit vector",
-          "maxItems": 3,
-          "minItems": 3,
-          "prefixItems": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "number"
-            },
-            {
-              "type": "number"
-            }
-          ],
-          "title": "X Axis",
-          "type": "array"
-        },
-        "y_axis": {
-          "description": "up, unit vector",
-          "maxItems": 3,
-          "minItems": 3,
-          "prefixItems": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "number"
-            },
-            {
-              "type": "number"
-            }
-          ],
-          "title": "Y Axis",
-          "type": "array"
-        },
-        "z_axis": {
-          "description": "forward (optical axis), unit vector",
-          "maxItems": 3,
-          "minItems": 3,
-          "prefixItems": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "number"
-            },
-            {
-              "type": "number"
-            }
-          ],
-          "title": "Z Axis",
-          "type": "array"
         }
       },
       "required": [
         "pos_asl",
-        "x_axis",
-        "y_axis",
-        "z_axis",
+        "right",
+        "up",
+        "forward",
         "hfov_deg",
         "vfov_deg"
       ],
@@ -198,6 +198,30 @@
         "image": {
           "$ref": "#/$defs/ImageSize"
         },
+        "laser_range_m": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Laser Range M"
+        },
+        "location_id": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Location Id"
+        },
         "map": {
           "description": "Arma's worldName in lower case: the maps/ package",
           "title": "Map",
@@ -215,30 +239,6 @@
           "default": null,
           "description": "the mission's name (uplink --mission): drones of one mission on one map share a world",
           "title": "Mission"
-        },
-        "range_m": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Range M"
-        },
-        "region": {
-          "anyOf": [
-            {
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Region"
         },
         "scene": {
           "anyOf": [
@@ -289,7 +289,7 @@
           "default": null,
           "title": "T Game"
         },
-        "t_tick": {
+        "t_real": {
           "anyOf": [
             {
               "type": "number"
@@ -299,7 +299,7 @@
             }
           ],
           "default": null,
-          "title": "T Tick"
+          "title": "T Real"
         }
       },
       "required": [

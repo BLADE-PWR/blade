@@ -17,7 +17,7 @@ MIN_STRONG = 3
 def metres_per_px(tel: dict, xyxy: np.ndarray) -> np.ndarray:
     """Metres per tel image pixel at each box: centre pixel angle x depth along the optical axis of where the box's
     bottom centre meets flat ground through the rangefinder point. NaN without a range or above the horizon."""
-    rng = tel.get("range_m") or 0.0
+    rng = tel.get("laser_range_m") or 0.0
     if not rng > 0 or not len(xyxy):
         return np.full(len(xyxy), np.nan)
     cam = Camera(tel)
@@ -50,7 +50,7 @@ def px_on_target(tel: dict, object_m: float, imgsz: int, img_w: int, img_h: int)
     """Pixels an object of object_m metres at the rangefinder point takes at a model input of imgsz (the frame's
     longer side scaled to it). NaN without a range. Depends on the zoom (hfov) and the range, not on the stream's
     resolution, which the model's input size replaces."""
-    rng = tel.get("range_m") or 0.0
+    rng = tel.get("laser_range_m") or 0.0
     if not rng > 0:
         return math.nan
     px_per_m = img_w / tel["image"]["w"] / (Camera(tel).ifov_rad() * rng)  # decoded image px per metre

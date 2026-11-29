@@ -43,13 +43,13 @@ def look_at_tel(
         "frame": frame,
         "camera": {
             "pos_asl": pos.tolist(),
-            "x_axis": r.tolist(),
-            "y_axis": u.tolist(),
-            "z_axis": f.tolist(),
+            "right": r.tolist(),
+            "up": u.tolist(),
+            "forward": f.tolist(),
             "hfov_deg": hfov,
             "vfov_deg": vfov,
         },
-        "range_m": float(np.linalg.norm(target - pos)),
+        "laser_range_m": float(np.linalg.norm(target - pos)),
         "image": {"w": w, "h": h},
         "map": map_name,
     }

@@ -9,7 +9,7 @@ A model package is a folder `models/<name>_v<version>/` with `model.yaml`, `trac
 
 Optional `max_size_m` in `model.yaml` (group -> metres, e.g. `{soldier: 3, tank: 25}`) drops boxes whose longer side
 is longer on the ground than their group can be, before tracking. The size comes from the frame's telemetry: pixel angle
-times the distance to where the box's bottom meets flat ground through the rangefinder point. Frames without `range_m`
+times the distance to where the box's bottom meets flat ground through the rangefinder point. Frames without `laser_range_m`
 are not filtered, and neither are frames where most confident boxes come out too big (telemetry of another scene or
 behind a zoom change).
 
@@ -22,7 +22,7 @@ model was trained on, close ones stay cheap.
 A stream in `auto` mode (the default, `MODEL=auto`) is not tied to one model: each frame goes to the first model of the
 *routing* whose size range covers it. The range is in pixels an object of `object_m` metres takes at the model's input
 (`imgsz`, or `auto_imgsz.max`), measured at the rangefinder point (the aim point, as `gsd_m` is): it follows the
-zoom (`hfov`) and `range_m`, not the stream's resolution. An oblique view has a worse scale at the top of the frame.
+zoom (`hfov`) and `laser_range_m`, not the stream's resolution. An oblique view has a worse scale at the top of the frame.
 
 A package declares its range in `model.yaml` (a package without it covers every scale):
 

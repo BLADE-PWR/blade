@@ -183,7 +183,7 @@ class Recorder:
         seg = m.current.get(env.sid or "") if m else None
         if seg is None:
             return
-        kind = {"truth": "gt", "registry": "spawn", "events": "evt"}[msg.subject.split(".", 1)[0]]
+        kind = {"truth": "truth", "registry": "spawn", "events": "event"}[msg.subject.split(".", 1)[0]]
         self._truth(seg, kind, env.ts.get("truth_recv", time.time()), env.data)
 
     async def on_world_info(self, msg) -> None:

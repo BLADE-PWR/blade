@@ -36,13 +36,13 @@ def test_truth_in_view_and_cep():
     st.spawn({"id": 1, "cls": "soldier"})
     st.spawn({"id": 2, "cls": "wheeled_vehicle"})
     st.spawn({"id": 3, "cls": "civilian_car"})
-    st.gt(
+    st.add_truth(
         {
             "frame": 10,
             "objs": [
-                [1, [5, 5, 0], 0, [0, 0, 0], "STAND"],
-                [2, [50, 50, 0], 0, [0, 0, 0], ""],
-                [3, [6, 6, 0], 0, [0, 0, 0], ""],
+                {"id": 1, "pos_asl": [5, 5, 0], "stance": "STAND"},
+                {"id": 2, "pos_asl": [50, 50, 0]},
+                {"id": 3, "pos_asl": [6, 6, 0]},
             ],
         }
     )
@@ -51,7 +51,7 @@ def test_truth_in_view_and_cep():
     assert st.in_view(9) == []  # no truth at or before frame 9
     assert st.known(12) == [(1, "soldier", (5.0, 5.0)), (2, "military_vehicle", (50.0, 50.0))]  # out of view too
     st.spawn({"id": 4, "cls": "tracked_vehicle"})  # how the game names tanks
-    st.gt({"frame": 13, "objs": [[4, [7, 7, 0], 0, [0, 0, 0], ""]]})
+    st.add_truth({"frame": 13, "objs": [{"id": 4, "pos_asl": [7, 7, 0]}]})
     assert st.in_view() == [(4, "tank", (7.0, 7.0))]
     assert inside(st.footprint, 10, 10) and not inside(st.footprint, 30, 10)
     assert cep([1, 2, 3, 4, 100]) == (3.0, 61.6)

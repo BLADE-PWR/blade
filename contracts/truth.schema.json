@@ -1,14 +1,96 @@
 {
+  "$defs": {
+    "TruthObject": {
+      "additionalProperties": true,
+      "properties": {
+        "dir_deg": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dir Deg"
+        },
+        "id": {
+          "title": "Id",
+          "type": "integer"
+        },
+        "pos_asl": {
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Pos Asl",
+          "type": "array"
+        },
+        "stance": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "soldiers only: STAND | CROUCH | PRONE",
+          "title": "Stance"
+        },
+        "vel": {
+          "anyOf": [
+            {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Vel"
+        }
+      },
+      "required": [
+        "id",
+        "pos_asl"
+      ],
+      "title": "TruthObject",
+      "type": "object"
+    }
+  },
   "properties": {
     "frame": {
       "title": "Frame",
       "type": "integer"
     },
     "objs": {
-      "description": "[id, pos_asl, dir_deg, velocity, stance] per object",
       "items": {
-        "items": {},
-        "type": "array"
+        "$ref": "#/$defs/TruthObject"
       },
       "title": "Objs",
       "type": "array"

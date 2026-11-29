@@ -21,7 +21,7 @@ def tel_at(px: float) -> dict:
     from blade_detector.ground import px_on_target
 
     base = px_on_target(TEL, 1.8, 1280, 1280, 720)
-    return dict(TEL, range_m=TEL["range_m"] * base / px)
+    return dict(TEL, laser_range_m=TEL["laser_range_m"] * base / px)
 
 
 def choose(router, routing, packages, px, t, sid="s"):
@@ -75,7 +75,7 @@ def test_a_flicker_across_the_edge_does_not_switch():
 def test_without_a_range_the_last_choice_stays():
     packages = {"near@1": pkg(min_px=14), "far@1": pkg(min_px=6, max_px=14)}
     routing = Routing.model_validate({"models": [{"model": "near@1"}, {"model": "far@1"}]})
-    router, blind = Router(), dict(TEL, range_m=None)
+    router, blind = Router(), dict(TEL, laser_range_m=None)
     assert router.choose(routing, packages, "s", blind, 1280, 720, 0).model == "near@1"  # start: the first model
     choose(router, routing, packages, 9, 1)
     choose(router, routing, packages, 9, 3)
@@ -161,7 +161,7 @@ async def test_auto_stream_gets_empty_detections_where_no_model_covers_the_scale
     env = _env(3)
     assert det.svc.resolve("s1", env, 1.0) == "none"
     (out,) = det.svc.process("none", [("s1", env, b"", 1.0)])
-    assert out.data["model"] == "none" and out.data["dets"] == [] and out.data["tel"]["range_m"]
+    assert out.data["model"] == "none" and out.data["dets"] == [] and out.data["tel"]["laser_range_m"]
     assert det.svc.diag.snapshot().streams["s1"].skipped == 1
     assert det.svc.resolve("s1", _env(30), 2.0) == "near@1"
 

@@ -15,16 +15,16 @@ class Camera:
         self.height = float(tel["image"]["h"])
         self.pos = np.asarray(c["pos_asl"], dtype=np.float64)
         # re-orthonormalise: the logged axes are rounded
-        forward = _unit(np.asarray(c["z_axis"], dtype=np.float64))
-        right = np.asarray(c["x_axis"], dtype=np.float64)
+        forward = _unit(np.asarray(c["forward"], dtype=np.float64))
+        right = np.asarray(c["right"], dtype=np.float64)
         right = _unit(right - forward * np.dot(right, forward))
         up = np.cross(right, forward)
-        if np.dot(up, c["y_axis"]) < 0:
+        if np.dot(up, c["up"]) < 0:
             up = -up
         self.forward, self.right, self.up = forward, right, up
         self.tan_half_w = math.tan(math.radians(c["hfov_deg"]) / 2)
         self.tan_half_h = math.tan(math.radians(c["vfov_deg"]) / 2)
-        self.range_m = tel.get("range_m")
+        self.laser_range_m = tel.get("laser_range_m")
 
     def rays(self, px: ArrayLike, py: ArrayLike) -> np.ndarray:
         px = np.atleast_1d(np.asarray(px, dtype=np.float64))
