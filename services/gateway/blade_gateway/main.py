@@ -5,6 +5,7 @@ drone in them): JSON text messages, plus binary frames (b"ZPIF" + uint32 header 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import io
 import json
 import logging
@@ -21,6 +22,7 @@ from pydantic import BaseModel
 
 from blade_common import ports
 from blade_common.bus import close, connect, decode
+from blade_common.contracts import Envelope
 from blade_common.service import env_float, env_int, env_str, run_app
 
 from .sessions import Orchestrator, Session, SessionSpec
@@ -183,6 +185,120 @@ def _preview(jpeg: bytes, width: int) -> tuple[bytes, int, int]:
     return buf.getvalue(), im.width, im.height
 
 
+class Viewer:
+    def __init__(self, websocket: WebSocket, wids: list[str], mission: str):
+        self.websocket = websocket
+        self.wids = wids
+        self.mission = mission
+        self.nc = state["nc"]
+        self.out: asyncio.Queue[str | bytes] = asyncio.Queue(maxsize=256)
+        self.last_preview: dict[str, float] = {}  # sid -> when its last preview was sent
+        self.subs: list = []
+        self.watched: dict[str, list] = {}  # wid -> its subscriptions
+
+    def put(self, item: str | bytes) -> None:
+        """A slow client loses messages instead of stalling the bus."""
+        with contextlib.suppress(asyncio.QueueFull):
+            self.out.put_nowait(item)
+
+    def put_world(self, w: dict) -> None:
+        self.put(json.dumps({"type": "world", "wid": w["wid"], "data": w}))
+
+    async def start(self) -> None:
+        """worlds.* is subscribed before asking ingest, so a world starting meanwhile is not missed."""
+        for subj in ("frames", "detections", "geo"):
+            self.subs.append(await self.nc.subscribe(f"{subj}.>", cb=self.on_msg))
+        self.subs.append(await self.nc.subscribe("worlds.*", cb=self.on_world))
+        if self.mission:
+            await self.add_mission_worlds()
+        for wid in list(self.wids):
+            await self.watch(wid)
+        self.subs.append(await self.nc.subscribe("diag.>", cb=self.on_msg))
+
+    async def add_mission_worlds(self) -> None:
+        try:
+            r = await state["http"].get(f"{URLS['ingest']}/worlds", params={"mission": self.mission})
+            r.raise_for_status()
+        except httpx.HTTPError as e:
+            log.warning("cannot ask ingest for the worlds of mission %s (%s): only new ones are shown", self.mission, e)
+            return
+        for w in r.json():
+            if w["wid"] not in self.wids:
+                self.wids.append(w["wid"])
+                self.put_world(w)
+
+    async def watch(self, wid: str) -> None:
+        if wid in self.watched:
+            return
+        self.watched[wid] = [
+            await self.nc.subscribe(subj, cb=self.on_msg)
+            for subj in (f"world.{wid}.>", f"alerts.{wid}", f"clusters.{wid}", f"eval.{wid}")
+        ]
+        try:
+            r = await state["http"].get(f"{URLS['world']}/worlds/{wid}/snapshot")
+            if r.status_code == 200:
+                self.put(json.dumps({"type": "snapshot", "wid": wid, "data": r.json()}))
+        except httpx.HTTPError:
+            pass
+
+    async def unwatch(self, wid: str) -> None:
+        self.wids.remove(wid)
+        for sub in self.watched.pop(wid, []):
+            await sub.unsubscribe()
+
+    async def on_world(self, msg: Msg) -> None:
+        """A replay world is kept when it ends: the session can start it again."""
+        env, _ = decode(msg)
+        w = env.data
+        if w.get("wid") in self.wids:
+            self.put_world(w)
+            if w.get("ended") and self.mission:
+                await self.unwatch(w["wid"])
+        elif self.mission and w.get("kind") == "live" and w.get("mission") == self.mission and not w.get("ended"):
+            self.wids.append(w["wid"])
+            self.put_world(w)
+            await self.watch(w["wid"])
+
+    async def on_msg(self, msg: Msg) -> None:
+        kind = msg.subject.split(".")[0]
+        env, blob = decode(msg)
+        if kind in ("frames", "detections", "geo") and env.wid not in self.wids:
+            return
+        if kind == "frames":
+            if env.sid and blob is not None:
+                await self.put_preview(env, blob)
+            return
+        typ = "world." + msg.subject.split(".")[-1] if kind == "world" else kind
+        if typ == "detections":
+            env.data.pop("tel", None)  # the client has it from the frame
+        message = {"type": typ, "sid": env.sid, "wid": env.wid, "frame": env.frame, "ts": env.ts, "data": env.data}
+        self.put(json.dumps(message, separators=(",", ":")))
+
+    async def put_preview(self, env: Envelope, jpeg: bytes) -> None:
+        assert env.sid
+        t = time.time()
+        if t - self.last_preview.get(env.sid, 0) < 1.0 / PREVIEW_FPS or self.out.qsize() > 64:
+            return
+        self.last_preview[env.sid] = t
+        small, w, h = await asyncio.to_thread(_preview, jpeg, PREVIEW_W)
+        tel = env.data.get("tel", {})
+        head = {"type": "frame", "sid": env.sid, "drone": tel.get("drone"), "frame": env.frame, "w": w, "h": h}
+        head_bytes = json.dumps({**head, "src": tel.get("image"), "ts": env.ts}).encode()
+        self.put(b"ZPIF" + struct.pack(">I", len(head_bytes)) + head_bytes + small)
+
+    async def send_forever(self) -> None:
+        while True:
+            item = await self.out.get()
+            if isinstance(item, bytes):
+                await self.websocket.send_bytes(item)
+            else:
+                await self.websocket.send_text(item)
+
+    async def close(self) -> None:
+        for sub in self.subs + [x for xs in self.watched.values() for x in xs]:
+            await sub.unsubscribe()
+
+
 @app.websocket("/ws")
 async def ws(websocket: WebSocket, session: str | None = None, mission: str = ""):
     await websocket.accept()
@@ -191,123 +307,16 @@ async def ws(websocket: WebSocket, session: str | None = None, mission: str = ""
         if s is None:
             await websocket.close(code=4404, reason=f"no session {session}")
             return
-        wid_list = s.wids
         await websocket.send_text(json.dumps({"type": "session", "data": s.model_dump()}))
+        viewer = Viewer(websocket, s.wids, "")
     elif mission:
-        wid_list = []  # filled below, once worlds.* is subscribed, so no world starting meanwhile is missed
+        viewer = Viewer(websocket, [], mission)
     else:
         await websocket.close(code=4400, reason="give ?session= or ?mission=")
         return
 
-    out: asyncio.Queue = asyncio.Queue(maxsize=256)
-    last_preview: dict[str, float] = {}
-    nc = state["nc"]
-    subs = []
-
-    def put(item: str | bytes) -> None:
-        try:
-            out.put_nowait(item)
-        except asyncio.QueueFull:
-            pass  # a slow client loses messages, never stalls the bus
-
-    async def on_msg(msg: Msg) -> None:
-        kind = msg.subject.split(".")[0]
-        env, blob = decode(msg)
-        if kind in ("frames", "detections", "geo") and env.wid not in wid_list:
-            return
-        if kind == "frames":
-            if not env.sid or blob is None:
-                return
-            t = time.time()
-            if t - last_preview.get(env.sid, 0) < 1.0 / PREVIEW_FPS or out.qsize() > 64:
-                return
-            last_preview[env.sid] = t
-            jpeg, w, h = await asyncio.to_thread(_preview, blob, PREVIEW_W)
-            tel = env.data.get("tel", {})
-            head = json.dumps(
-                {
-                    "type": "frame",
-                    "sid": env.sid,
-                    "drone": tel.get("drone"),
-                    "frame": env.frame,
-                    "w": w,
-                    "h": h,
-                    "src": tel.get("image"),
-                    "ts": env.ts,
-                }
-            ).encode()
-            put(b"ZPIF" + struct.pack(">I", len(head)) + head + jpeg)
-            return
-        typ = "world." + msg.subject.split(".")[-1] if kind == "world" else kind
-        if typ == "detections":
-            env.data.pop("tel", None)
-        put(
-            json.dumps(
-                {"type": typ, "sid": env.sid, "wid": env.wid, "frame": env.frame, "ts": env.ts, "data": env.data},
-                separators=(",", ":"),
-            )
-        )
-
-    watched: dict[str, list] = {}  # wid -> its subscriptions
-
-    async def watch(wid: str) -> None:
-        if wid in watched:
-            return
-        watched[wid] = [
-            await nc.subscribe(f"world.{wid}.>", cb=on_msg),
-            await nc.subscribe(f"alerts.{wid}", cb=on_msg),
-            await nc.subscribe(f"clusters.{wid}", cb=on_msg),
-            await nc.subscribe(f"eval.{wid}", cb=on_msg),
-        ]
-        try:
-            r = await state["http"].get(f"{URLS['world']}/worlds/{wid}/snapshot")
-            if r.status_code == 200:
-                put(json.dumps({"type": "snapshot", "wid": wid, "data": r.json()}))
-        except httpx.HTTPError:
-            pass
-
-    async def on_world(msg: Msg) -> None:
-        """A world started, a drone joined one, or one ended: a new live world of the mission is watched from now
-        on, an ended one no more (a session's replay world is kept: it comes back when the session starts again)."""
-        env, _ = decode(msg)
-        w = env.data
-        if w.get("wid") in wid_list:
-            put(json.dumps({"type": "world", "wid": w["wid"], "data": w}))
-            if w.get("ended") and mission:
-                wid_list.remove(w["wid"])
-                for sub in watched.pop(w["wid"], []):
-                    await sub.unsubscribe()
-        elif mission and w.get("kind") == "live" and w.get("mission") == mission and not w.get("ended"):
-            wid_list.append(w["wid"])
-            put(json.dumps({"type": "world", "wid": w["wid"], "data": w}))
-            await watch(w["wid"])
-
-    for subj in ("frames", "detections", "geo"):  # every drone; on_msg keeps the ones in wid_list
-        subs.append(await nc.subscribe(f"{subj}.>", cb=on_msg))
-    subs.append(await nc.subscribe("worlds.*", cb=on_world))
-    if mission:  # the worlds it has now; worlds.* (subscribed above) brings the ones that start from now on
-        try:
-            r = await state["http"].get(f"{URLS['ingest']}/worlds", params={"mission": mission})
-            r.raise_for_status()
-            for w in r.json():
-                if w["wid"] not in wid_list:
-                    wid_list.append(w["wid"])
-                    put(json.dumps({"type": "world", "wid": w["wid"], "data": w}))
-        except httpx.HTTPError as e:
-            log.warning("cannot ask ingest for the worlds of mission %s (%s): only new ones are shown", mission, e)
-    for wid in list(wid_list):
-        await watch(wid)
-    subs.append(await nc.subscribe("diag.>", cb=on_msg))
-
-    async def sender() -> None:
-        while True:
-            item = await out.get()
-            if isinstance(item, bytes):
-                await websocket.send_bytes(item)
-            else:
-                await websocket.send_text(item)
-
-    task = asyncio.create_task(sender())
+    await viewer.start()
+    sending = asyncio.create_task(viewer.send_forever())
     if session:
         orch.viewers[session] += 1
     try:
@@ -318,9 +327,8 @@ async def ws(websocket: WebSocket, session: str | None = None, mission: str = ""
     finally:
         if session in orch.sessions:  # no viewers left: paused, and orch.reap deletes it after SESSION_IDLE_S
             await orch.unwatched(orch.sessions[session])
-        task.cancel()
-        for sub in subs + [x for xs in watched.values() for x in xs]:
-            await sub.unsubscribe()
+        sending.cancel()
+        await viewer.close()
 
 
 def main() -> None:

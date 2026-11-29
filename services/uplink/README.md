@@ -22,8 +22,6 @@ Arma must be borderless and in the foreground, BattlEye off, and the `zpi_teleme
 | `--transport` | `udp` | `udp` on a wired LAN; `tcp` over the internet or Wi-Fi (resends lost packets, skips ahead to the next keyframe when more than 0.5 s behind) |
 | `--fps` | 60 | Stream frame rate |
 | `--bitrate` | `8M` | Must fit the PC's upload |
-| `--bar-bits` | 12 | Data squares in the frame bar |
-| `--bar-size` | 4 | Bar square side, screen px |
 
 ## Network
 
