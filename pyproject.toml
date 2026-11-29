@@ -26,6 +26,7 @@ dev = [
     "pyright>=1.1.414",
     "pytest>=8",
     "pytest-asyncio>=0.24",
+    "pytest-timeout>=2.3",
     "ruff>=0.6",
 ]
 
@@ -55,6 +56,7 @@ blade-decision = { workspace = true }
 testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
+timeout = 60  # a hung test fails with its name instead of stalling the run
 
 [tool.ruff]
 line-length = 120

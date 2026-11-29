@@ -1,168 +1,142 @@
 # blade
 
-Server side of a drone ISR system built on Arma 3. An Arma PC plays the drone: it sends one MPEG-TS
-stream (H.264 + one telemetry packet per frame). The server detects objects in the video, places them
-on the map, fuses the drones of one mission into one world picture and raises attention cues for the operator.
-
-Services talk over NATS, keyed by stream id (`sid`) and frame. REST is for control and for reading what is there
-when a client starts; every change after that travels on the bus.
-
-Ids used everywhere in the code:
-
-| Id | What it names | Example |
-|---|---|---|
-| `sid` | one drone's stream; ingest picks it (sessions, for a replay) | `d-3627ef` |
-| `wid` | a world: the shared picture of one mission on one map | `w-fe02ab` |
-| `oid` | an object in a world, after fusion | `w-0017` |
-| `tid` | a track: one object followed by the detector in one stream | `12` |
-| `eid`, `aid`, `cid` | a world event, an alert, a force group (cluster) | |
+Server side of a drone reconnaissance system built on Arma 3. Each Arma PC plays one drone and streams its screen
+with telemetry. The server finds objects in the video, places them on the map, merges what every drone of a mission
+sees into one picture, and points the operator at what is worth a look. A React app shows it all.
 
 ![Architecture](docs/architecture.png)
 
-## Services
+## Quick start
 
-Each service has its own README with its API.
-
-| Service | Port | What it does |
-|---|---|---|
-| [uplink](services/uplink/README.md) | (Arma PC) | Captures the game screen, pairs each frame with telemetry, sends MPEG-TS |
-| [ingest](services/ingest/README.md) | 8001, 9000, 9100/udp | Receives video and sim truth, publishes decoded frames |
-| [sessions](services/sessions/README.md) | 8002 | Records live missions, imports recordings, replays them |
-| [detector](services/detector/README.md) | 8003 | YOLO (ONNX Runtime) + BoT-SORT tracking per stream |
-| [georef](services/georef/README.md) | 8004 | Projects each box onto the terrain |
-| [world](services/world/README.md) | 8005 | Fuses per-stream tracks into map objects |
-| [terrain](services/terrain/README.md) | 8006 | Serves map packages: metadata, heights, image crops |
-| [evaluator](services/evaluator/README.md) | 8007 | Measures position error against sim truth |
-| [decision](services/decision/README.md) | 8008 | Rules that raise alerts for the operator |
-| [gateway](services/gateway/README.md) | 8000 | The one entry point for clients: sessions, `/api` proxy, WebSocket |
-
-## Bus subjects
-
-Every message is one envelope (`sid`, `frame`, `wid`, `ts`, `data`). Payload schemas are in
-`contracts/`, generated from `libs/common/blade_common/contracts.py`; the frontend's types are generated from them.
-After changing a contract: `uv run python -m blade_common.contracts`, then `npm run contracts` in `frontend/`.
-
-| Subject | From | Payload |
-|---|---|---|
-| `frames.<sid>` | ingest | telemetry + JPEG |
-| `truth.<sid>`, `registry.<sid>`, `events.<sid>` | ingest | sim truth from the game |
-| `raw.<sid>` | ingest | live MPEG-TS bytes, for recording |
-| `detections.<sid>` | detector | boxes with class, track id, confidence |
-| `geo.<sid>` | georef | map position and σ per box, camera footprint |
-| `world.<wid>.objects`, `world.<wid>.events` | world | fused objects, events (explosions) |
-| `alerts.<wid>` | decision | active alerts |
-| `eval.<wid>` | evaluator | CEP and detection rate |
-| `worlds.<wid>` | ingest | a world started, a drone joined it, or it ended: its mission, map and drone names |
-| `diag.<service>` | all | per-stream fps, latency, drops |
-
-## Frontend
-
-[frontend](frontend/README.md) is a React + TypeScript app (Vite) that talks only to the gateway: REST for control, the
-WebSocket for live data. In dev, Vite forwards `/api`, `/sessions`, `/detectors`, `/streams` and `/ws` to
-the gateway on `127.0.0.1:8000` (`GATEWAY_URL` for another machine). Its top bar switches between Live (a dropdown of
-the running missions) and Replay (a dropdown of the recordings); below are the drones' video with boxes and the map.
-How to draw object motion (arrows, prediction cones): `services/world/README.md`.
-
-## Clone
-
-Map packages (`maps/`), model weights (`*.onnx`) and the example recording are stored with
-[Git LFS](https://git-lfs.com) (~740 MB). Install it once per machine before cloning (`brew install git-lfs` on
-macOS; Git for Windows already includes it):
+Needs [uv](https://docs.astral.sh/uv/), [Git LFS](https://git-lfs.com), `nats-server` (macOS:
+`brew install nats-server`) and Node.js 22+. Maps, models and the example recording are in Git LFS (~740 MB).
 
 ```bash
 git lfs install
 git clone https://github.com/BLADE-PWR/blade.git
-```
-
-If the repo was cloned before Git LFS was installed, files in `maps/` and `models/` are small text pointers instead of
-the real data. To download them, run inside the repo:
-
-```bash
-git lfs install && git lfs pull
-```
-
-Optional: make `git blame` skip the commits that only reformatted code (GitHub does this on its own):
-```bash
-git config blame.ignoreRevsFile .git-blame-ignore-revs
-```
-
-## Run
-
-Needs a map package in `maps/<map name>` (altis and stratis are included) and, for replays, a recording in
-`recordings/` (one example is included; new recordings are git-ignored).
-
-```bash
+cd blade
 uv sync
-```
-
-```bash
-brew install nats-server
-```
-
-```bash
 uv run python tools/dev.py
 ```
 
-`tools/dev.py` starts NATS and every service in one terminal. Detectors run in `auto` mode by default: each frame goes to
-the model whose size range covers the scene (zoom and range decide it; see `services/detector/README.md`, "Auto model"),
-and nothing is detected where none does. Pick one model for all streams with `--model <model name>` (see `models/`).
+`tools/dev.py` starts NATS and every service in one terminal; Ctrl+C stops them all. Without an NVIDIA GPU add
+`--detect-fps 5`; `--help` lists the rest. Then, in a second terminal:
 
-Watch in the browser (Node.js 22+): start the frontend, open http://localhost:5173 and pick a live mission or a
-recording to replay:
 ```bash
-cd frontend && npm install && npm run dev
+cd frontend
+npm install
+npm run dev
 ```
 
-On the Arma PC (Windows), see [uplink](services/uplink/README.md):
+Open http://localhost:5173 and pick the example recording under Replay. To fly a drone live, run the
+[uplink](services/uplink/README.md) on the Arma PC:
+
 ```bash
 uv run blade-uplink --drone <drone-name> --mission <mission> --server <server-ip>
 ```
 
-With Docker:
-```bash
-docker compose -f deploy/compose.yaml up --build
-```
+With Docker instead: `docker compose -f deploy/compose.yaml up --build` (add `-f deploy/compose.gpu.yaml` for an
+NVIDIA GPU).
 
-Tests:
-```bash
-uv run pytest
-```
+If you cloned before installing Git LFS, `maps/` and `models/` hold small pointer files: run
+`git lfs install && git lfs pull`.
 
-Every check (ruff lint and format, pyright, the tests, and in `frontend/` the TypeScript check, Biome lint and
-format and the build), with a pass / fail summary at the end:
+## Services
+
+They talk over NATS. REST is for control and for what a client reads when it starts; every change after that travels
+on the bus. Each service's README lists its API.
+
+| Service | Port | What it does |
+|---|---|---|
+| [uplink](services/uplink/README.md) | (Arma PC) | Captures the game, pairs each frame with its telemetry, sends MPEG-TS |
+| [ingest](services/ingest/README.md) | 8001, 9000, 9100/udp | Receives video and sim truth, publishes decoded frames, gives drones their ids |
+| [sessions](services/sessions/README.md) | 8002 | Records live missions and replays them |
+| [detector](services/detector/README.md) | 8003 | YOLO detection and tracking per stream |
+| [georef](services/georef/README.md) | 8004 | Puts each box on the terrain |
+| [world](services/world/README.md) | 8005 | Fuses the drones' tracks into map objects |
+| [terrain](services/terrain/README.md) | 8006 | Map packages: heights and background images |
+| [evaluator](services/evaluator/README.md) | 8007 | Scores the pipeline against the game's sim truth |
+| [decision](services/decision/README.md) | 8008 | Alerts and force groups for the operator |
+| [gateway](services/gateway/README.md) | 8000 | The one entry point for the frontend: sessions, `/api` proxy, WebSocket |
+| [frontend](frontend/README.md) | 5173 (dev) | The operator app |
+
+## Ids
+
+| Id | Names | Example |
+|---|---|---|
+| `sid` | one drone's stream | `d-3627ef` |
+| `wid` | a world: one mission on one map | `w-fe02ab` |
+| `oid` | an object in a world | `w-0017` |
+| `tid` | a track: one object followed in one stream | `12` |
+| `eid`, `aid`, `cid` | an event, an alert, a force group | |
+
+People pick the names (`--drone`, `--mission`); the server picks the ids.
+
+## Bus
+
+Every message is one envelope: `sid`, `frame`, `wid`, `ts` (timestamps per stage) and `data`. The payload of each
+subject is defined in `libs/common/blade_common/contracts.py`; `contracts/` holds the JSON schemas generated from it,
+and the frontend's types are generated from those.
+
+| Subject | From | Payload |
+|---|---|---|
+| `frames.<sid>` | ingest | telemetry + JPEG |
+| `truth.<sid>`, `registry.<sid>`, `events.<sid>` | ingest | sim truth: unit positions, spawns, events |
+| `raw.<sid>` | ingest | the live MPEG-TS, for recording |
+| `worlds.<wid>` | ingest | a world started, a drone joined it, or it ended |
+| `detections.<sid>` | detector | boxes with class, track id, confidence |
+| `geo.<sid>` | georef | a map position and σ per box, the camera footprint |
+| `world.<wid>.objects`, `world.<wid>.events` | world | fused objects, events (explosions) |
+| `alerts.<wid>`, `clusters.<wid>` | decision | alerts, force groups |
+| `eval.<wid>` | evaluator | accuracy against sim truth |
+| `diag.<service>` | all | fps, latency and drops per stream |
+
+## Development
+
 ```bash
 uv run python tools/check.py
 ```
-Formatting is automatic: `uv run ruff format .` for Python, `npm run format` in `frontend/` for TypeScript.
+
+Runs every check (ruff, ruff format, pyright, pytest, and in `frontend/` the generated types, tsc, Biome and the
+build) and prints a pass / fail summary. To format: `uv run ruff format .`, and `npm run format` in `frontend/`.
+
+After changing a contract: `uv run python -m blade_common.contracts`, then `npm run contracts` in `frontend/`.
+
+To make `git blame` skip the formatting-only commits (GitHub does it on its own):
+`git config blame.ignoreRevsFile .git-blame-ignore-revs`.
+
+Other tools, each with `--help`:
+
+| Tool | What it does |
+|---|---|
+| `tools/busmon.py` | Watch the bus: rate, size and newest message per subject |
+| `tools/eval_report.py` | Tables from the evaluator's CSVs |
+| `tools/world_score.py` | How well the world model keeps one id per real object, offline against sim truth |
+| `tools/pixel_error.py` | Detector box error in pixels against sim truth, for one recording segment |
 
 ## Map package
 
-To support a new map, export it with grad_meh in the game, then run these commands to build a map package in
-`maps/<map name>`:
+A map package is `maps/<map>/`, where `<map>` is Arma's `worldName` in lower case (`altis`, `stratis`). To add a map,
+export it with grad_meh in the game, then:
 
 ```bash
-uv run python terrain/build_dem.py "<Arma 3 path>/grad_meh/<map name>" --out maps/<map name>
+uv run python terrain/build_dem.py "<Arma 3 path>/grad_meh/<map>" --out maps/<map>
+uv run python terrain/build_ortho.py "<Arma 3 path>/grad_meh/<map>" --out maps/<map>
 ```
-
-```bash
-uv run python terrain/build_ortho.py "<Arma 3 path>/grad_meh/<map name>" --out maps/<map name>
-```
-
-`<map name>` must match the name the Arma's `worldName` in lower case (e.g., `altis`, `stratis`).
 
 ## Repository
 
 ```
-contracts/   JSON Schema per bus subject (generated)
-libs/        common (envelope, NATS helpers, KLV), geometry (camera, terrain, sigma), frame_code, enhance
 services/    one folder per service, each with a README
-frontend/    operator web app (React + TypeScript, Vite); not part of the uv workspace
-tools/       check.py, dev.py, busmon.py, eval_report.py, pixel_error.py, world_score.py
-models/      model packages (weights in Git LFS)
-maps/        map packages: altis, stratis (Git LFS)
-recordings/  one example recording (Git LFS); others are git-ignored
+libs/        common (contracts, bus, KLV, MISB), geometry (camera, terrain), frame_code, enhance
+frontend/    the operator app (React + TypeScript); not part of the uv workspace
+contracts/   JSON schema per bus subject (generated)
+tools/       dev.py, check.py and the tools above
 terrain/     map package builders
-deploy/      Dockerfile, compose.yaml, compose.gpu.yaml, nats.conf
-docs/        architecture.mmd (Mermaid source) and the rendered architecture.png
-tests/       unit/integration tests
+maps/        map packages (Git LFS)
+models/      detector model packages (Git LFS)
+recordings/  one example recording (Git LFS); new ones are git-ignored
+deploy/      Dockerfile, compose files, nats.conf
+docs/        the architecture diagram (architecture.mmd is its source)
+tests/       tests
 ```
