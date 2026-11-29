@@ -1,5 +1,6 @@
 """uplink: runs on the Arma PC and turns the game into a drone stream: screen -> frame-number bar -> pair
 with tel from UDP :5005 -> H.264 + tel (same PTS) -> MPEG-TS to ingest; sim truth -> the truth port."""
+
 from __future__ import annotations
 
 import argparse
@@ -32,11 +33,16 @@ RESTART_WAIT_S = 4.0
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--drone", required=True, help="drone name, e.g. uav1 (the server gives it an id)")
-    ap.add_argument("--mission", required=True,
-                    help="mission name: drones of one mission on one map share a map picture")
+    ap.add_argument(
+        "--mission", required=True, help="mission name: drones of one mission on one map share a map picture"
+    )
     ap.add_argument("--server", required=True, help="ingest host")
-    ap.add_argument("--transport", choices=["udp", "tcp"], default="udp",
-                    help="udp: lowest latency on a good LAN; tcp: resends lost packets (internet, Wi-Fi)")
+    ap.add_argument(
+        "--transport",
+        choices=["udp", "tcp"],
+        default="udp",
+        help="udp: lowest latency on a good LAN; tcp: resends lost packets (internet, Wi-Fi)",
+    )
     ap.add_argument("--fps", type=int, default=60, help="stream frame rate")
     ap.add_argument("--bitrate", default="8M")
     ap.add_argument("--bar-bits", type=int, default=12, help="data squares in the frame bar")
@@ -73,17 +79,31 @@ def main(argv: list[str] | None = None) -> int:
     zero = {"paired": 0, "dup": 0, "unreadable": 0, "no_tel": 0, "enc_ms": 0.0}
     st = dict(zero)
     t_report = time.time()
-    log.info("uplink %s -> %s:%d (video, %s), :%d (truth); telemetry on %s:%d",
-             args.drone, args.server, ports.VIDEO_UDP, args.transport, ports.TRUTH_UDP, *TEL_LISTEN)
+    log.info(
+        "uplink %s -> %s:%d (video, %s), :%d (truth); telemetry on %s:%d",
+        args.drone,
+        args.server,
+        ports.VIDEO_UDP,
+        args.transport,
+        ports.TRUTH_UDP,
+        *TEL_LISTEN,
+    )
     try:
         while not stop:
             now = time.time()
             if now - t_report >= 5:
                 dt = now - t_report
-                log.info("paired %.1f fps | dup %d unreadable %d no-tel %d | encode %.1f ms | %.1f Mbit/s | %s"
-                         " | tel %s",
-                         st["paired"] / dt, st["dup"], st["unreadable"], st["no_tel"],
-                         st["enc_ms"] / max(st["paired"], 1), sink.bytes * 8 / dt / 1e6, sink.stats(), tel.counts)
+                log.info(
+                    "paired %.1f fps | dup %d unreadable %d no-tel %d | encode %.1f ms | %.1f Mbit/s | %s | tel %s",
+                    st["paired"] / dt,
+                    st["dup"],
+                    st["unreadable"],
+                    st["no_tel"],
+                    st["enc_ms"] / max(st["paired"], 1),
+                    sink.bytes * 8 / dt / 1e6,
+                    sink.stats(),
+                    tel.counts,
+                )
                 st = dict(zero)
                 sink.bytes = 0
                 t_report = now

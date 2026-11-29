@@ -8,24 +8,24 @@ import { ago, clock } from "./format";
 import { getJSON, send } from "./gateway";
 import { AlertList, ObjectList, Timeline } from "./Lists";
 import { MapView, symbolUrl } from "./MapView";
+import { Summary } from "./Summary";
 import {
   allAlerts,
   boxVisible,
   droneIn,
   droneName,
   type Filter,
-  seenAs,
-  seeking,
   type ShownAlert,
+  type Situation,
+  seeking,
+  seenAs,
   shownFrame,
   shownWorld,
-  type Situation,
   stageTimes,
   visible,
   type WorldView,
   worldNow,
 } from "./situation";
-import { Summary } from "./Summary";
 import { Video } from "./Video";
 
 type Tab = "alerts" | "objects" | "timeline" | "summary";
@@ -74,24 +74,44 @@ export function Operator({ sit, sid, main, onMain, onDrone, filter, onFilter }: 
     <section className="panel" aria-label="Drone video">
       <div className="panel-head">
         <strong>Camera</strong>
-        <span className="mono muted">{sid && droneName(sit, sid)}{shown.preview?.frame != null && `, frame ${shown.preview.frame}`}</span>
+        <span className="mono muted">
+          {sid && droneName(sit, sid)}
+          {shown.preview?.frame != null && `, frame ${shown.preview.frame}`}
+        </span>
         {drone?.geo && (
-          <span className="muted">altitude <span className="mono value">{drone.geo.camera[2].toFixed(0)} m</span></span>
+          <span className="muted">
+            altitude <span className="mono value">{drone.geo.camera[2].toFixed(0)} m</span>
+          </span>
         )}
         <span className="muted push">
           boxes <span className="mono value">{shown.dets?.dets.filter((d) => boxVisible(d, filter)).length ?? 0}</span>
         </span>
       </div>
       {sid && (
-        <Video sid={sid} name={droneName(sit, sid)} shown={shown} geo={drone?.geo} objects={world.objects}
-          selected={selected} filter={filter} seeking={seeking(drone, Date.now() / 1000)} />
+        <Video
+          sid={sid}
+          name={droneName(sit, sid)}
+          shown={shown}
+          geo={drone?.geo}
+          objects={world.objects}
+          selected={selected}
+          filter={filter}
+          seeking={seeking(drone, Date.now() / 1000)}
+        />
       )}
     </section>
   );
   const map = (
     <section className={main === "map" ? "panel map-main" : "panel map-panel"} aria-label="Map">
-      <MapView sit={sit} focus={sid} selected={selected} onSelect={setSelected} centre={centre} alert={alert}
-        filter={filter} />
+      <MapView
+        sit={sit}
+        focus={sid}
+        selected={selected}
+        onSelect={setSelected}
+        centre={centre}
+        alert={alert}
+        filter={filter}
+      />
     </section>
   );
   return (
@@ -101,11 +121,15 @@ export function Operator({ sit, sid, main, onMain, onDrone, filter, onFilter }: 
           {main === "video" ? video : map}
           <section className="panel details" aria-label="Object details">
             {object ? (
-              <Details sit={sit} object={object} onCentre={() => setCentre({ xy: object.xy, at: Date.now() })}
+              <Details
+                sit={sit}
+                object={object}
+                onCentre={() => setCentre({ xy: object.xy, at: Date.now() })}
                 onVideo={(s) => {
                   onDrone(s);
                   onMain("video");
-                }} />
+                }}
+              />
             ) : (
               <p className="muted hint">Pick an object on the map or in the list.</p>
             )}
@@ -125,13 +149,21 @@ export function Operator({ sit, sid, main, onMain, onDrone, filter, onFilter }: 
               <AlertList alerts={alerts} picked={alert?.key ?? null} onPick={pickAlert} now={worldNow(sit)} />
             )}
             {tab === "objects" && (
-              <ObjectList objects={[...world.objects.values()].filter((o) => visible(o, filter))} selected={selected}
-                onSelect={setSelected} now={now} />
+              <ObjectList
+                objects={[...world.objects.values()].filter((o) => visible(o, filter))}
+                selected={selected}
+                onSelect={setSelected}
+                now={now}
+              />
             )}
             {tab === "timeline" && (
-              <Timeline events={[...world.events.values()].filter((e) => !filter.hidden.has(e.kind))}
-                alerts={world.alertLog} now={now} name={(s) => droneName(sit, s)}
-                onPick={(xy) => setCentre({ xy, at: Date.now() })} />
+              <Timeline
+                events={[...world.events.values()].filter((e) => !filter.hidden.has(e.kind))}
+                alerts={world.alertLog}
+                now={now}
+                name={(s) => droneName(sit, s)}
+                onPick={(xy) => setCentre({ xy, at: Date.now() })}
+              />
             )}
             {tab === "summary" && <Summary world={world} now={now} />}
           </section>
@@ -146,7 +178,8 @@ type BarProps = { sit: Situation; sid: string | null; filter: Filter; onFilter: 
 
 function BottomBar({ sit, sid, filter, onFilter }: BarProps) {
   const world = shownWorld(sit, sid);
-  const count = (kind: string) => [...world.objects.values()].filter((o) => o.grp === kind).length +
+  const count = (kind: string) =>
+    [...world.objects.values()].filter((o) => o.grp === kind).length +
     [...world.events.values()].filter((e) => e.kind === kind).length;
   const toggle = (kind: string) => {
     const hidden = new Set(filter.hidden);
@@ -171,12 +204,17 @@ function BottomBar({ sit, sid, filter, onFilter }: BarProps) {
         Not seen now
       </label>
       <div className="diag mono push" aria-label="Stage times">
-        {drone && stageTimes(drone).map(([stage, s]) => (
-          <span key={stage}>
-            {stage} <span className={s > SLOW_STAGE_S ? "slow" : "value"}>{(s * 1000).toFixed(0)} ms</span>
+        {drone &&
+          stageTimes(drone).map(([stage, s]) => (
+            <span key={stage}>
+              {stage} <span className={s > SLOW_STAGE_S ? "slow" : "value"}>{(s * 1000).toFixed(0)} ms</span>
+            </span>
+          ))}
+        {dropped !== undefined && (
+          <span>
+            dropped <span className="value">{dropped}</span>
           </span>
-        ))}
-        {dropped !== undefined && <span>dropped <span className="value">{dropped}</span></span>}
+        )}
       </div>
     </footer>
   );
@@ -209,8 +247,16 @@ function ConfSlider({ sid }: { sid: string }) {
   return (
     <label className="inline">
       Box confidence from
-      <input type="range" min="0" max="1" step="0.05" value={conf} onChange={(e) => setConf(Number(e.target.value))}
-        onPointerUp={(e) => save(Number(e.currentTarget.value))} onKeyUp={(e) => save(Number(e.currentTarget.value))} />
+      <input
+        type="range"
+        min="0"
+        max="1"
+        step="0.05"
+        value={conf}
+        onChange={(e) => setConf(Number(e.target.value))}
+        onPointerUp={(e) => save(Number(e.currentTarget.value))}
+        onKeyUp={(e) => save(Number(e.currentTarget.value))}
+      />
       <span className="mono">{conf.toFixed(2)}</span>
       {error && <span className="error">{error}</span>}
     </label>
@@ -258,31 +304,49 @@ function Details({ sit, object: o, onCentre, onVideo }: DetailsProps) {
   const tracks = o.tracks.map(([sid, tid]) => `${droneName(sit, sid)} #${tid}`).join(", ");
   return (
     <div className="details-body">
-      <canvas ref={canvas} width={CROP_PX} height={CROP_PX} role="img"
-        aria-label={`Frame crop of ${o.oid}`} />
+      <canvas ref={canvas} width={CROP_PX} height={CROP_PX} role="img" aria-label={`Frame crop of ${o.oid}`} />
       <div className="details-main">
         <div className="details-head">
           <img src={symbolUrl(o.grp)} alt={`Symbol: ${nameOf(o.grp)}`} />
           <strong>{nameOf(o.grp)}</strong>
           <span className="mono muted">{o.oid}</span>
-          <span className={o.state === "active" ? "state ok" : "state stale"}>
-            {seenAs(o)}
-          </span>
+          <span className={o.state === "active" ? "state ok" : "state stale"}>{seenAs(o)}</span>
           <div className="push details-actions">
             <button onClick={onCentre}>Centre map</button>
             <button onClick={() => onVideo(crop?.sid ?? o.seen_by[0])}>Show in video</button>
           </div>
         </div>
         <dl className="fields">
-          <div><dt>Position</dt><dd className="mono">{o.xy[0].toFixed(0)} E, {o.xy[1].toFixed(0)} N</dd></div>
+          <div>
+            <dt>Position</dt>
+            <dd className="mono">
+              {o.xy[0].toFixed(0)} E, {o.xy[1].toFixed(0)} N
+            </dd>
+          </div>
           <div>
             <dt>Uncertainty</dt>
             <dd className="mono">{o.sigma_m === null ? "none" : `± ${o.sigma_m.toFixed(1)} m (1σ)`}</dd>
           </div>
-          <div><dt>Box confidence</dt><dd className="mono">{crop ? crop.conf.toFixed(2) : "not in frame"}</dd></div>
-          <div><dt>Motion</dt><dd>{speed === null ? "still" : `${speed.toFixed(0)} km/h`}</dd></div>
-          <div><dt>Observations</dt><dd className="mono">{o.n_obs}, {tracks}</dd></div>
-          <div><dt>Seen</dt><dd className="mono">since {clock(o.first)}, last {ago(o.last, now)}</dd></div>
+          <div>
+            <dt>Box confidence</dt>
+            <dd className="mono">{crop ? crop.conf.toFixed(2) : "not in frame"}</dd>
+          </div>
+          <div>
+            <dt>Motion</dt>
+            <dd>{speed === null ? "still" : `${speed.toFixed(0)} km/h`}</dd>
+          </div>
+          <div>
+            <dt>Observations</dt>
+            <dd className="mono">
+              {o.n_obs}, {tracks}
+            </dd>
+          </div>
+          <div>
+            <dt>Seen</dt>
+            <dd className="mono">
+              since {clock(o.first)}, last {ago(o.last, now)}
+            </dd>
+          </div>
         </dl>
       </div>
     </div>

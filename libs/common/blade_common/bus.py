@@ -1,5 +1,6 @@
 """NATS helpers. Bus messages are JSON Envelopes; on binary subjects (frames.<sid>) the envelope is
 the `Blade-Env` header and the body is the blob."""
+
 from __future__ import annotations
 
 import asyncio

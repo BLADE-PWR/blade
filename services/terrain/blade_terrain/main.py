@@ -1,5 +1,6 @@
 """terrain: map packages (maps/<id>/meta.json, dem.tif, ortho/). GET /maps/{id}/crop?x0=&y0=&x1=&y1=&mpp=&layer=
 returns a north-up PNG; ortho chunks with the same m/px form a level, and auto falls back to the DEM hillshade."""
+
 from __future__ import annotations
 
 import io
@@ -27,6 +28,7 @@ Image.MAX_IMAGE_PIXELS = None  # whole-map orthophotos are large
 @dataclass(frozen=True)
 class Ortho:
     """One north-up image; left/top are its outer edges in map metres."""
+
     path: Path
     mpp: float
     left: float
@@ -69,8 +71,9 @@ def chunk_rgb(path: Path) -> Image.Image:
         return im.convert("RGB")
 
 
-def ortho_crop(levels: dict[float, list[Ortho]], x0: float, y0: float, x1: float, y1: float, w: int, h: int,
-               fill=(40, 40, 40)) -> tuple[Image.Image, float] | None:
+def ortho_crop(
+    levels: dict[float, list[Ortho]], x0: float, y0: float, x1: float, y1: float, w: int, h: int, fill=(40, 40, 40)
+) -> tuple[Image.Image, float] | None:
     """w x h picture of [x0, x1] x [y0, y1] from the best level, or None if no image touches the area."""
     usable = {m: hit for m, os_ in levels.items() if (hit := [o for o in os_ if o.touches(x0, y0, x1, y1)])}
     if not usable:
@@ -106,7 +109,7 @@ def hillshade(dem: np.ndarray, cell: float) -> np.ndarray:
     """DEM (row 0 = north) -> coloured RGB uint8 relief, lit from the north-west."""
     gy, gx = np.gradient(dem.astype(np.float32), cell)
     light = np.array([-0.5, 0.5, 0.7]) / np.linalg.norm([-0.5, 0.5, 0.7])
-    shade = np.clip((-gx * light[0] + gy * light[1] + light[2]) / np.sqrt(gx ** 2 + gy ** 2 + 1), 0, 1)
+    shade = np.clip((-gx * light[0] + gy * light[1] + light[2]) / np.sqrt(gx**2 + gy**2 + 1), 0, 1)
     h = (dem - dem.min()) / max(float(np.ptp(dem)), 1e-6)
     rgb = np.stack([0.35 + 0.35 * h, 0.45 + 0.25 * h, 0.25 + 0.15 * h], -1) * (0.25 + 0.75 * shade[..., None])
     rgb[dem < 0] = (0.18, 0.32, 0.5)  # sea
@@ -151,11 +154,25 @@ async def maps():
 async def meta(mid: str):
     p = package(mid)
     x0, y0, x1, y1 = p.terrain.extent
-    return {**p.meta, "extent": [x0, y0, x1, y1], "heights": [p.terrain.hmin, p.terrain.hmax],
-            "ortho": [{"mpp": m, "images": len(os_),
-                       "extent": [min(o.left for o in os_), min(o.bottom for o in os_),
-                                  max(o.right for o in os_), max(o.top for o in os_)]}
-                      for m, os_ in orthos(mid).items()] or p.meta.get("ortho")}
+    return {
+        **p.meta,
+        "extent": [x0, y0, x1, y1],
+        "heights": [p.terrain.hmin, p.terrain.hmax],
+        "ortho": [
+            {
+                "mpp": m,
+                "images": len(os_),
+                "extent": [
+                    min(o.left for o in os_),
+                    min(o.bottom for o in os_),
+                    max(o.right for o in os_),
+                    max(o.top for o in os_),
+                ],
+            }
+            for m, os_ in orthos(mid).items()
+        ]
+        or p.meta.get("ortho"),
+    }
 
 
 @app.get("/maps/{mid}/height")
@@ -180,15 +197,23 @@ async def crop(mid: str, x0: float, y0: float, x1: float, y1: float, mpp: float 
     else:
         t = package(mid).terrain
         # node (i, j) is pixel (i, ny-1-j); pixel centres are at +0.5 in PIL's edge coordinates
-        box = ((x0 - t.x0) / t.d + 0.5, (t.ny - 1) - (y1 - t.y0) / t.d + 0.5,
-               (x1 - t.x0) / t.d + 0.5, (t.ny - 1) - (y0 - t.y0) / t.d + 0.5)
-        out = shade(mid).transform((w, h), Image.Transform.EXTENT, box, resample=Image.Resampling.BILINEAR,
-                                   fillcolor=(40, 40, 40))
+        box = (
+            (x0 - t.x0) / t.d + 0.5,
+            (t.ny - 1) - (y1 - t.y0) / t.d + 0.5,
+            (x1 - t.x0) / t.d + 0.5,
+            (t.ny - 1) - (y0 - t.y0) / t.d + 0.5,
+        )
+        out = shade(mid).transform(
+            (w, h), Image.Transform.EXTENT, box, resample=Image.Resampling.BILINEAR, fillcolor=(40, 40, 40)
+        )
         used = "hillshade"
     buf = io.BytesIO()
     out.save(buf, "PNG")
-    return Response(buf.getvalue(), media_type="image/png",
-                    headers={"X-Layer": used, "X-Extent": f"{x0},{y0},{x1},{y1}", "Cache-Control": "max-age=60"})
+    return Response(
+        buf.getvalue(),
+        media_type="image/png",
+        headers={"X-Layer": used, "X-Extent": f"{x0},{y0},{x1},{y1}", "Cache-Control": "max-age=60"},
+    )
 
 
 def main() -> None:

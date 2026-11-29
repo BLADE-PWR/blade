@@ -2,6 +2,7 @@
 published for it. A drone's bytes go into a new segment whenever they come from a new connection (a new MPEG-TS
 stream, whose timestamps start over). The recording is finalized when ingest ends the world (worlds.<wid> with
 ended: no frame for EXPIRE_S, or Stop mission), so a drone that goes quiet and comes back stays in it."""
+
 from __future__ import annotations
 
 import asyncio
@@ -24,6 +25,7 @@ log = logging.getLogger("sessions.recorder")
 @dataclass
 class Segment:
     """One connection of one drone: a segment folder of the mission recording (recording.py)."""
+
     dir: Path
     src: str  # the ingest source key its bytes came from: another one is another MPEG-TS stream
     ts: object
@@ -44,6 +46,7 @@ class Segment:
 @dataclass
 class Mission:
     """One live world being recorded."""
+
     id: str
     wid: str
     dir: Path
@@ -57,7 +60,7 @@ class Mission:
 
 
 def _names(*names: str | None) -> str:
-    """"arma-live1", "uav 1" -> "arma-live1_uav_1": a folder name from the names people typed"""
+    """ "arma-live1", "uav 1" -> "arma-live1_uav_1": a folder name from the names people typed"""
     return "_".join(re.sub(r"[^\w.-]+", "_", n) for n in names if n)
 
 
@@ -106,9 +109,21 @@ class Recorder:
             rid = _names(rid, wid)
         d = self.root / rid
         d.mkdir(parents=True)
-        (d / "manifest.json").write_text(json.dumps({"id": rid, "wid": wid, "mission": mission,
-                                                     "map": map_name, "source": "live", "started": t,
-                                                     "recording": True, "drones": []}, indent=2))
+        (d / "manifest.json").write_text(
+            json.dumps(
+                {
+                    "id": rid,
+                    "wid": wid,
+                    "mission": mission,
+                    "map": map_name,
+                    "source": "live",
+                    "started": t,
+                    "recording": True,
+                    "drones": [],
+                },
+                indent=2,
+            )
+        )
         m = self.missions[wid] = Mission(rid, wid, d, mission, map_name, t)
         log.info("recording world %s (mission %s, map %s) -> %s", wid, mission, map_name, d)
         return m
@@ -118,8 +133,9 @@ class Recorder:
         n = len(list(drone_dir.glob("[0-9][0-9][0-9]"))) if drone_dir.exists() else 0
         d = drone_dir / f"{n:03d}"
         d.mkdir(parents=True)
-        (d / "manifest.json").write_text(json.dumps({"id": d.name, "drone": name,
-                                                     "source": "live", "started": t, "recording": True}))
+        (d / "manifest.json").write_text(
+            json.dumps({"id": d.name, "drone": name, "source": "live", "started": t, "recording": True})
+        )
         seg = Segment(d, src, open(d / "stream.ts", "ab"), open(d / "index.jsonl", "a"), open(d / "truth.jsonl", "a"))
         # spawn records came long before this stream: copy them from the registry
         if self.kv is None and self.js is not None:
@@ -129,8 +145,14 @@ class Recorder:
         for rec in spawns.values():
             self._truth(seg, "spawn", t, rec)
         m.current[sid], m.names[sid] = seg, name
-        log.info("recording drone %s (%s) of %s -> %s (%d registry records)", name, sid, m.id, d.relative_to(m.dir),
-                 len(spawns))
+        log.info(
+            "recording drone %s (%s) of %s -> %s (%d registry records)",
+            name,
+            sid,
+            m.id,
+            d.relative_to(m.dir),
+            len(spawns),
+        )
         return seg
 
     def _truth(self, seg: Segment, kind: str, t: float, rec: dict) -> None:
@@ -206,5 +228,16 @@ class Recorder:
                         seg.flush()
 
     def status(self) -> list[dict]:
-        return [{"id": m.id, "wid": m.wid, "mission": m.mission, "map": m.map, "drones": sorted(set(m.names.values())),
-                 "bytes": m.bytes, "started": m.started, "last": m.last} for m in self.missions.values()]
+        return [
+            {
+                "id": m.id,
+                "wid": m.wid,
+                "mission": m.mission,
+                "map": m.map,
+                "drones": sorted(set(m.names.values())),
+                "bytes": m.bytes,
+                "started": m.started,
+                "last": m.last,
+            }
+            for m in self.missions.values()
+        ]

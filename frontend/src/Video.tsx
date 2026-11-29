@@ -31,8 +31,17 @@ type Props = {
   seeking?: boolean;
 };
 
-export function Video({ sid, name = sid, shown, geo, objects, selected, filter, labels = true,
-  seeking = false }: Props) {
+export function Video({
+  sid,
+  name = sid,
+  shown,
+  geo,
+  objects,
+  selected,
+  filter,
+  labels = true,
+  seeking = false,
+}: Props) {
   const { preview, dets } = shown;
   if (!preview) return <div className="video empty">No picture from drone {name}</div>;
   const oids = trackOids(objects);
@@ -42,23 +51,37 @@ export function Video({ sid, name = sid, shown, geo, objects, selected, filter, 
     <div className="video">
       <img src={preview.url} alt={`Video from drone ${name}, frame ${preview.frame ?? "?"}`} />
       {seeking && (
-        <div className="seeking" role="status"><span className="spinner" aria-hidden="true" />Jumping in the recording…</div>
+        <div className="seeking" role="status">
+          <span className="spinner" aria-hidden="true" />
+          Jumping in the recording…
+        </div>
       )}
-      {dets?.dets.filter((d) => !filter || boxVisible(d, filter)).map((d, i) => {
-        const oid = d.tid === null ? undefined : oids.get(`${sid}:${d.tid}`);
-        const [x0, y0, x1, y1] = d.box;
-        const color = oid && oid === selected ? "#ffffff" : colorOf(d.grp);
-        return (
-          <div key={i} className="box" style={{ left: pct(x0, w), top: pct(y0, h), width: pct(x1 - x0, w),
-            height: pct(y1 - y0, h), borderColor: color }}>
-            {labels && (
-              <span className="box-label" style={{ background: color }}>
-                {oid} {nameOf(d.grp)} {d.conf.toFixed(2)}
-              </span>
-            )}
-          </div>
-        );
-      })}
+      {dets?.dets
+        .filter((d) => !filter || boxVisible(d, filter))
+        .map((d, i) => {
+          const oid = d.tid === null ? undefined : oids.get(`${sid}:${d.tid}`);
+          const [x0, y0, x1, y1] = d.box;
+          const color = oid && oid === selected ? "#ffffff" : colorOf(d.grp);
+          return (
+            <div
+              key={i}
+              className="box"
+              style={{
+                left: pct(x0, w),
+                top: pct(y0, h),
+                width: pct(x1 - x0, w),
+                height: pct(y1 - y0, h),
+                borderColor: color,
+              }}
+            >
+              {labels && (
+                <span className="box-label" style={{ background: color }}>
+                  {oid} {nameOf(d.grp)} {d.conf.toFixed(2)}
+                </span>
+              )}
+            </div>
+          );
+        })}
       {centre && (
         <>
           <svg className="centre" width="64" height="64" viewBox="0 0 64 64" aria-hidden="true">

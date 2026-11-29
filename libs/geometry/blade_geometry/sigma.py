@@ -1,5 +1,6 @@
 """Expected horizontal error of a ground point from one observation: the anchor's pixel error through
 slant range and depression, plus DEM error. SIGMA_BOX comes from tools/pixel_error.py."""
+
 from __future__ import annotations
 
 import math
@@ -14,4 +15,4 @@ def ground_sigma(slant_m: float, depression_rad: float, ifov_rad: float, box_h_p
     t = max(math.tan(depression_rad), 0.05)
     along = math.hypot(slant_m * ang / s, SIGMA_DEM_M / t)
     across = slant_m * ang
-    return math.sqrt((along ** 2 + across ** 2) / 2)
+    return math.sqrt((along**2 + across**2) / 2)

@@ -13,6 +13,7 @@ LOOK_S without finding it, and stays hidden until seen again; otherwise it is on
 The reported sigma is floored at FLOOR x the measurement sigma: one camera's errors are correlated.
 A moving object gets straight-line predictions after HORIZONS_S: the filter's covariance without ACCEL (tuned
 for 30 fps, it would give kilometres at 60 s) plus MANEUVER x the distance travelled."""
+
 from __future__ import annotations
 
 import itertools
@@ -186,18 +187,36 @@ class Obj:
     def model(self) -> WorldObject:
         pose = Counter(self.poses).most_common(1)[0][0] if self.poses else None
         xy = (round(float(self.x[0]), 2), round(float(self.x[1]), 2))
-        return WorldObject(oid=self.oid, grp=self.grp, pose=pose, xy=xy,
-                           z=None if self.z is None else round(self.z, 2),
-                           vel=(round(float(self.x[2]), 2), round(float(self.x[3]), 2)),
-                           vel_sigma=round(self.vel_sigma, 2), pred=self.forecast(),
-                           sigma_m=round(self.sigma, 2), n_obs=self.n, seen_by=sorted(self.seen_by),
-                           tracks=sorted(self.tracks), first=self.first, last=self.last, state=self.state,
-                           hidden=self.hidden)
+        return WorldObject(
+            oid=self.oid,
+            grp=self.grp,
+            pose=pose,
+            xy=xy,
+            z=None if self.z is None else round(self.z, 2),
+            vel=(round(float(self.x[2]), 2), round(float(self.x[3]), 2)),
+            vel_sigma=round(self.vel_sigma, 2),
+            pred=self.forecast(),
+            sigma_m=round(self.sigma, 2),
+            n_obs=self.n,
+            seen_by=sorted(self.seen_by),
+            tracks=sorted(self.tracks),
+            first=self.first,
+            last=self.last,
+            state=self.state,
+            hidden=self.hidden,
+        )
 
 
 class World:
-    def __init__(self, wid: str, stale_s: float = 3.0, expire_s: float = 600.0, event_ttl_s: float = 5.0,
-                 event_classes: set[str] | None = None, confirm_n: int | None = None):
+    def __init__(
+        self,
+        wid: str,
+        stale_s: float = 3.0,
+        expire_s: float = 600.0,
+        event_ttl_s: float = 5.0,
+        event_classes: set[str] | None = None,
+        confirm_n: int | None = None,
+    ):
         self.wid = wid
         self.confirm_n = CONFIRM_N if confirm_n is None else confirm_n
         self.stale_s, self.expire_s, self.event_ttl_s = stale_s, expire_s, event_ttl_s
@@ -350,8 +369,11 @@ class World:
 
     def forget_all(self) -> list[str]:
         """Drop what every stream saw (a replay went back: all of it happens later); -> the published oids dropped"""
-        sids = ({s for o in self.objects.values() for s in o.seen_by} | {k[0] for k in self.by_track}
-                | {e["sid"] for e in self.events.values()})
+        sids = (
+            {s for o in self.objects.values() for s in o.seen_by}
+            | {k[0] for k in self.by_track}
+            | {e["sid"] for e in self.events.values()}
+        )
         return [oid for sid in sorted(sids) for oid in self.forget(sid)]
 
     def forget(self, sid: str) -> list[str]:
@@ -377,8 +399,16 @@ class World:
             if e["kind"] == p["cls"] and t - e["t"] < e["ttl_s"] and math.dist(e["xy"], xy) < EVENT_MERGE_M:
                 e["seen"] = t
                 return None
-        e = {"eid": f"e-{next(self._eids):05d}", "kind": p["cls"], "xy": [round(xy[0], 2), round(xy[1], 2)],
-             "z": p["xyz"][2], "t": t, "ttl_s": self.event_ttl_s, "sid": sid, "seen": t}
+        e = {
+            "eid": f"e-{next(self._eids):05d}",
+            "kind": p["cls"],
+            "xy": [round(xy[0], 2), round(xy[1], 2)],
+            "z": p["xyz"][2],
+            "t": t,
+            "ttl_s": self.event_ttl_s,
+            "sid": sid,
+            "seen": t,
+        }
         self.events[e["eid"]] = e
         return {k: v for k, v in e.items() if k != "seen"}
 

@@ -1,4 +1,5 @@
 """One incoming MPEG-TS stream: bytes in, (frame, tel) pairs out, joined on PTS. Demux runs on its own thread."""
+
 from __future__ import annotations
 
 import io
@@ -21,8 +22,12 @@ log = logging.getLogger("ingest.source")
 # writes one access unit per PES, so it is off. Without the parser nothing re-joins what the demuxer cuts,
 # so its packet limit (default 200 KiB, smaller than a 1080p keyframe) is raised: a cut frame decodes as
 # a top half over garbage. 4 MiB: each in-flight frame of unknown length gets a buffer this big.
-DEMUX_OPTIONS = {"probesize": "1000000", "analyzeduration": "300000", "fflags": "+noparse+nofillin",
-                 "max_packet_size": str(4 << 20)}
+DEMUX_OPTIONS = {
+    "probesize": "1000000",
+    "analyzeduration": "300000",
+    "fflags": "+noparse+nofillin",
+    "max_packet_size": str(4 << 20),
+}
 
 
 class PipeReader(io.RawIOBase):
@@ -58,6 +63,7 @@ class PipeReader(io.RawIOBase):
 
 class TelemetryTap:
     """KLV telemetry read straight from the TS packets (FFmpeg emits a metadata PES one frame late)."""
+
     DATA_IDS = (0xBD, 0xFC)
 
     def __init__(self, on_tel: Callable[[int, dict], None]):
@@ -74,7 +80,7 @@ class TelemetryTap:
             return
         end = i + (len(b) - i) // 188 * 188
         for o in range(i, end, 188):
-            pkt = b[o:o + 188]
+            pkt = b[o : o + 188]
             if pkt[0] != 0x47:
                 continue
             pid = (pkt[1] & 0x1F) << 8 | pkt[2]
@@ -83,16 +89,16 @@ class TelemetryTap:
             j = 4 + (1 + pkt[4] if pkt[3] & 0x20 else 0)
             if pkt[1] & 0x40:
                 self.pes.pop(pid, None)
-                if pkt[j:j + 3] != b"\x00\x00\x01" or pkt[j + 3] not in self.DATA_IDS:
+                if pkt[j : j + 3] != b"\x00\x00\x01" or pkt[j + 3] not in self.DATA_IDS:
                     self.skip.add(pid)
                     continue
                 length = pkt[j + 4] << 8 | pkt[j + 5]
                 hl = pkt[j + 8]
                 if not pkt[j + 7] & 0x80 or not length:
                     continue  # no PTS, or no length: leave it to the demuxer
-                q = pkt[j + 9:j + 14]
+                q = pkt[j + 9 : j + 14]
                 pts = ((q[0] >> 1) & 7) << 30 | q[1] << 22 | (q[2] >> 1) << 15 | q[3] << 7 | q[4] >> 1
-                self.pes[pid] = [pts, bytearray(pkt[j + 9 + hl:]), length - 3 - hl]
+                self.pes[pid] = [pts, bytearray(pkt[j + 9 + hl :]), length - 3 - hl]
             elif pid in self.pes:
                 self.pes[pid][1] += pkt[j:]
             else:
@@ -100,7 +106,7 @@ class TelemetryTap:
             st = self.pes[pid]
             if len(st[1]) >= st[2]:
                 del self.pes[pid]
-                tel = klv.decode_tel(bytes(st[1][:st[2]]))
+                tel = klv.decode_tel(bytes(st[1][: st[2]]))
                 if tel is not None:
                     self.on_tel(st[0], tel)
         self.rest = b[end:]
@@ -180,8 +186,9 @@ class Source:
         v = vstreams[0]
         v.thread_type = "NONE"  # frame threads add a frame of delay each
         self.video = v.codec_context.name
-        log.info("%s: %s video, %d data stream(s)", self.key, self.video,
-                 sum(s.type == "data" for s in container.streams))
+        log.info(
+            "%s: %s video, %d data stream(s)", self.key, self.video, sum(s.type == "data" for s in container.streams)
+        )
         try:
             for pkt in container.demux():
                 if pkt.stream.type == "data":
@@ -215,8 +222,14 @@ class Source:
         finally:
             container.close()
             self.done.set()
-            log.info("%s (%s): ended after %d frames, %d unpaired, %d decode errors",
-                     self.key, self.sid, self.frames, self.unpaired, self.decode_errors)
+            log.info(
+                "%s (%s): ended after %d frames, %d unpaired, %d decode errors",
+                self.key,
+                self.sid,
+                self.frames,
+                self.unpaired,
+                self.decode_errors,
+            )
 
     def name(self, tel: dict) -> str:
         """Returns the drone's name: the uplink's --drone, sent in every telemetry record."""
@@ -263,9 +276,20 @@ class Source:
 
     def info(self) -> dict:
         age = max(time.time() - self.started, 1e-6)
-        return {"sid": self.sid, "drone": self.drone, "key": self.key, "kind": self.kind, "wid": self.wid,
-                "mission": self.joined[0] if self.joined else None, "video": self.video,
-                "size": self.size, "frames": self.frames, "fps_avg": round(self.frames / age, 1),
-                "unpaired": self.unpaired, "decode_errors": self.decode_errors,
-                "started": self.started, "last_seen": self.last_seen,
-                "alive": not self.done.is_set()}
+        return {
+            "sid": self.sid,
+            "drone": self.drone,
+            "key": self.key,
+            "kind": self.kind,
+            "wid": self.wid,
+            "mission": self.joined[0] if self.joined else None,
+            "video": self.video,
+            "size": self.size,
+            "frames": self.frames,
+            "fps_avg": round(self.frames / age, 1),
+            "unpaired": self.unpaired,
+            "decode_errors": self.decode_errors,
+            "started": self.started,
+            "last_seen": self.last_seen,
+            "alive": not self.done.is_set(),
+        }

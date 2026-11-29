@@ -1,4 +1,5 @@
 """Haze correction, shared by the dataset builder and the detector."""
+
 from __future__ import annotations
 
 import math
@@ -27,7 +28,7 @@ def enhance(im):
     w = np.array([0.299, 0.587, 0.114], np.float32)
     m = float(np.median(out[::8, ::8] @ w))
     g = min(max(math.log(TARGET) / math.log(min(max(m, 0.05), 0.95)), 0.7), 2.5)
-    out = out ** g
+    out = out**g
     luma = (out @ w)[..., None]
     out = np.clip(luma + (out - luma) * SAT, 0.0, 1.0)
     return Image.fromarray((out * 255.0 + 0.5).astype(np.uint8))

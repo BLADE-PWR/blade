@@ -1,4 +1,5 @@
 """Default ports. Every service also reads PORT (and the *_URL variables) from the environment."""
+
 GATEWAY = 8000
 INGEST = 8001
 SESSIONS = 8002

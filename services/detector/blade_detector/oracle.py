@@ -1,5 +1,6 @@
 """MODEL=oracle: boxes from sim truth. Each object's 3D box is projected with the frame's camera and its
 id is the track id: the geometry-only error, no occlusion."""
+
 from __future__ import annotations
 
 import math
@@ -9,12 +10,21 @@ import numpy as np
 
 from blade_geometry import Camera
 
-STANCE_CLS = {"STAND": "soldier_standing", "CROUCH": "soldier_kneeling", "PRONE": "soldier_prone",
-              "": "soldier_standing"}
+STANCE_CLS = {
+    "STAND": "soldier_standing",
+    "CROUCH": "soldier_kneeling",
+    "PRONE": "soldier_prone",
+    "": "soldier_standing",
+}
 STANCE_H = {"STAND": 1.0, "CROUCH": 0.6, "PRONE": 0.3, "": 1.0}
-VEHICLE_CLS = {"tank": "tank", "tracked_vehicle": "tank",  # the game sends tanks as tracked_vehicle
-               "wheeled_vehicle": "military_vehicle", "military_vehicle": "military_vehicle",
-               "apc": "military_vehicle", "truck": "military_vehicle"}
+VEHICLE_CLS = {
+    "tank": "tank",
+    "tracked_vehicle": "tank",  # the game sends tanks as tracked_vehicle
+    "wheeled_vehicle": "military_vehicle",
+    "military_vehicle": "military_vehicle",
+    "apc": "military_vehicle",
+    "truck": "military_vehicle",
+}
 
 
 class Oracle:
@@ -75,7 +85,11 @@ class Oracle:
             x2, y2 = px.max(0)
             if x2 < 0 or y2 < 0 or x1 >= W or y1 >= H:
                 continue
-            box = [float(np.clip(x1, 0, W)), float(np.clip(y1, 0, H)),
-                   float(np.clip(x2, 0, W)), float(np.clip(y2, 0, H))]
+            box = [
+                float(np.clip(x1, 0, W)),
+                float(np.clip(y1, 0, H)),
+                float(np.clip(x2, 0, W)),
+                float(np.clip(y2, 0, H)),
+            ]
             out.append({"tid": int(obj_id), "cls": cls, "grp": grp, "conf": 1.0, "box": [round(v, 1) for v in box]})
         return out

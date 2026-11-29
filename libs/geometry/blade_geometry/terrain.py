@@ -1,5 +1,6 @@
 """Arma terrain from a DEM (two flat triangles per cell, split along the SE-NW diagonal) and ray-terrain
 intersection. dem[0] is the NORTH row; Arma y runs south to north."""
+
 from __future__ import annotations
 
 import json
@@ -88,6 +89,7 @@ class Terrain:
 @dataclass
 class MapPackage:
     """maps/<id>/: meta.json + dem.tif (float32, row 0 = north)."""
+
     id: str
     root: Path
     meta: dict
@@ -104,5 +106,9 @@ class MapPackage:
         if nodes and dem.shape != (nodes, nodes):
             raise ValueError(f"{f}: shape {dem.shape}, meta.json says {nodes} x {nodes} nodes")
         origin = dm.get("origin_m", [0.0, 0.0])
-        return cls(id=meta.get("id", root.name), root=root, meta=meta,
-                   terrain=Terrain(dem, dm.get("cell_m", 7.5), origin[0], origin[1]))
+        return cls(
+            id=meta.get("id", root.name),
+            root=root,
+            meta=meta,
+            terrain=Terrain(dem, dm.get("cell_m", 7.5), origin[0], origin[1]),
+        )

@@ -1,5 +1,6 @@
 """Force groups: objects close to each other, whatever their class, for the operator's map. Not alerts: no
 rule, no severity. Same single-linkage grouping as the vehicle_group rule."""
+
 from __future__ import annotations
 
 import math
@@ -36,8 +37,11 @@ def convex_hull(pts: list[tuple[float, float]]) -> list[tuple[float, float]]:
     def half(points):
         out: list[tuple[float, float]] = []
         for p in points:
-            while len(out) >= 2 and (out[-1][0] - out[-2][0]) * (p[1] - out[-2][1]) \
-                    - (out[-1][1] - out[-2][1]) * (p[0] - out[-2][0]) <= 0:
+            while (
+                len(out) >= 2
+                and (out[-1][0] - out[-2][0]) * (p[1] - out[-2][1]) - (out[-1][1] - out[-2][1]) * (p[0] - out[-2][0])
+                <= 0
+            ):
                 out.pop()
             out.append(p)
         return out[:-1]
@@ -50,8 +54,10 @@ def area(poly: list[tuple[float, float]]) -> float:
 
 
 def outline(xys: list[tuple[float, float]]) -> list[tuple[float, float]]:
-    ring = [(PAD_M * math.cos(2 * math.pi * k / PAD_POINTS), PAD_M * math.sin(2 * math.pi * k / PAD_POINTS))
-            for k in range(PAD_POINTS)]
+    ring = [
+        (PAD_M * math.cos(2 * math.pi * k / PAD_POINTS), PAD_M * math.sin(2 * math.pi * k / PAD_POINTS))
+        for k in range(PAD_POINTS)
+    ]
     return convex_hull([(x + dx, y + dy) for x, y in xys for dx, dy in ring])
 
 
@@ -62,10 +68,15 @@ def describe(cid: str, members: list[dict]) -> dict:
     for o in members:
         comp[o["grp"]] = comp.get(o["grp"], 0) + 1
     vel = mean_vel([o["vel"] for o in members if o.get("vel") and o["state"] == "active"])  # a stale one is frozen
-    return {"cid": cid, "objects": sorted(o["oid"] for o in members), "composition": comp,
-            "centre": (round(sum(x for x, _ in xys) / len(xys), 1), round(sum(y for _, y in xys) / len(xys), 1)),
-            "hull": [(round(x, 1), round(y, 1)) for x, y in hull], "area_m2": round(area(hull)),
-            "vel": None if vel is None else (round(vel[0], 2), round(vel[1], 2))}
+    return {
+        "cid": cid,
+        "objects": sorted(o["oid"] for o in members),
+        "composition": comp,
+        "centre": (round(sum(x for x, _ in xys) / len(xys), 1), round(sum(y for _, y in xys) / len(xys), 1)),
+        "hull": [(round(x, 1), round(y, 1)) for x, y in hull],
+        "area_m2": round(area(hull)),
+        "vel": None if vel is None else (round(vel[0], 2), round(vel[1], 2)),
+    }
 
 
 @dataclass
@@ -82,8 +93,9 @@ class Grouper:
         out, now = [], {}
         for g in sorted(groups, key=len, reverse=True):
             ids = {o["oid"] for o in g}
-            best = max((c for c, m in free.items() if same_group(ids, m)), key=lambda c: len(ids & free[c]),
-                       default=None)
+            best = max(
+                (c for c, m in free.items() if same_group(ids, m)), key=lambda c: len(ids & free[c]), default=None
+            )
             if best is None:
                 self.made += 1
             cid = best if best is not None else f"g-{self.made:04d}"

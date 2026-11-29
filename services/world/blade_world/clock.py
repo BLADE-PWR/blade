@@ -5,6 +5,7 @@ world's current time (an offset to its recording time), and joins again when it 
 back, a loop: a rewind, and what every stream of the world saw is forgotten) or fell behind the world (paused on
 its own while the world went on). A world that has a live stream follows the wall clock for all its streams, so
 objects of a drone that stops sending still go stale. The clock never goes back."""
+
 from __future__ import annotations
 
 JUMP_BACK_S = 0.5  # s of recording time a stream may go back before it counts as a rewind (seek back, loop)

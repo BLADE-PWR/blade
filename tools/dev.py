@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """nats-server + every service in one terminal, without Docker. Ctrl+C stops all."""
+
 from __future__ import annotations
 
 import argparse
@@ -46,10 +47,17 @@ def main() -> int:
     ap.add_argument("--detect-fps", type=float, default=0, help="live streams: detect at most N frames/s (0 = all)")
     args = ap.parse_args()
 
-    env = dict(os.environ, MAPS_DIR=str(ROOT / "maps"), MODEL=args.model,
-               MODELS_DIR=str(ROOT / "models"), RECORDINGS_DIR=str(ROOT / "recordings"),
-               EVAL_DIR=str(ROOT / "state" / "eval"),
-               RECORD_ALL="0" if args.no_record else "1", MAX_FPS=str(args.detect_fps), PYTHONUNBUFFERED="1")
+    env = dict(
+        os.environ,
+        MAPS_DIR=str(ROOT / "maps"),
+        MODEL=args.model,
+        MODELS_DIR=str(ROOT / "models"),
+        RECORDINGS_DIR=str(ROOT / "recordings"),
+        EVAL_DIR=str(ROOT / "state" / "eval"),
+        RECORD_ALL="0" if args.no_record else "1",
+        MAX_FPS=str(args.detect_fps),
+        PYTHONUNBUFFERED="1",
+    )
     wanted = args.only.split(",") if args.only else SERVICES
     if "georef" in wanted and not any((ROOT / "maps").glob("*/meta.json")):
         print("no map package in maps/ (georef needs one): see the README, Map package")
@@ -64,8 +72,14 @@ def main() -> int:
         store.mkdir(parents=True, exist_ok=True)
         conf = ROOT / "state" / "nats.conf"  # the compose config with a local JetStream folder
         conf.write_text((ROOT / "deploy" / "nats.conf").read_text().replace("/data/jetstream", store.as_posix()))
-        procs.append(("nats", subprocess.Popen([nats, "-c", str(conf)], **OWN_GROUP,
-                                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT)))
+        procs.append(
+            (
+                "nats",
+                subprocess.Popen(
+                    [nats, "-c", str(conf)], **OWN_GROUP, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+                ),
+            )
+        )
         for _ in range(50):
             if port_open(4222):
                 break
@@ -78,8 +92,19 @@ def main() -> int:
             if copies > 1:
                 label = f"{name}{k + 1}"
                 extra = {"INSTANCE": label, "PORT": str(8003 if k == 0 else 8100 + k)}
-            procs.append((label, subprocess.Popen([str(exe)], env={**env, **extra}, cwd=ROOT, **OWN_GROUP,
-                                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT)))
+            procs.append(
+                (
+                    label,
+                    subprocess.Popen(
+                        [str(exe)],
+                        env={**env, **extra},
+                        cwd=ROOT,
+                        **OWN_GROUP,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.STDOUT,
+                    ),
+                )
+            )
     for i, (name, p) in enumerate(procs):
         threading.Thread(target=pump, args=(name, COLORS[i % len(COLORS)], p.stdout), daemon=True).start()
 

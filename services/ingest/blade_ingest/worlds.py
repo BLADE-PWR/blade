@@ -9,6 +9,7 @@ A live world ends when none of its drones has sent a frame for EXPIRE_S (by then
 when the operator stops the mission; the next drone of that mission and map starts a new one, with new ids.
 A replay brings its own ids (sessions picks them); it is only registered here, so its names are known too, and it
 ends a few seconds after its last push closed (the session stopped)."""
+
 from __future__ import annotations
 
 import secrets
@@ -37,9 +38,16 @@ class World:
     previous: dict[str, str] = field(default_factory=dict)  # sid -> the sid the drone had before (settings go along)
 
     def info(self) -> dict:
-        return {"wid": self.wid, "mission": self.mission, "map": self.map, "kind": self.kind,
-                "started": self.started, "ended": self.ended, "drones": dict(self.drones),
-                "previous": dict(self.previous)}
+        return {
+            "wid": self.wid,
+            "mission": self.mission,
+            "map": self.map,
+            "kind": self.kind,
+            "started": self.started,
+            "ended": self.ended,
+            "drones": dict(self.drones),
+            "previous": dict(self.previous),
+        }
 
 
 @dataclass
@@ -147,8 +155,13 @@ class Worlds:
         Truth comes from its own socket, so it is found by names: of two uplinks under one name, the one on the
         truth's host; of one drone in two worlds (it changed maps), the one still connected."""
         with self.lock:
-            hits = [(w.wid, sid, w.owner.get(sid, "")) for w in self.live.values() if w.mission == mission
-                    for sid, asked in w.asked.items() if asked == drone]
+            hits = [
+                (w.wid, sid, w.owner.get(sid, ""))
+                for w in self.live.values()
+                if w.mission == mission
+                for sid, asked in w.asked.items()
+                if asked == drone
+            ]
         if not hits:
             return None
         wid, sid, _ = max(hits, key=lambda h: (bool(h[2]) and self.alive(h[2]), _host(h[2]) == host))
@@ -156,6 +169,6 @@ class Worlds:
 
 
 def _host(key: str) -> str:
-    """"udp:10.0.0.5:51234" -> "10.0.0.5" """
+    """ "udp:10.0.0.5:51234" -> "10.0.0.5" """
     parts = key.split(":")
     return ":".join(parts[1:-1]) if len(parts) > 2 else ""

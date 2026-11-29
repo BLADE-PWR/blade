@@ -284,7 +284,6 @@ def test_replay_carries_on_after_the_live_stream_stops():
     assert w.sweep(clock.tick(1016.5))[1] == [] and w.objects["w-0001"].state == "active"
 
 
-
 SQUARE = [[0.0, 0.0], [500.0, 0.0], [500.0, 500.0], [0.0, 500.0]]  # a camera footprint around (100, 200)
 
 

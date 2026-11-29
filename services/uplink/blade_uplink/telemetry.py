@@ -1,4 +1,5 @@
 """The game's records on UDP :5005: tel indexed by frame for pairing; sim truth forwarded to the server's truth port."""
+
 from __future__ import annotations
 
 import json
@@ -75,8 +76,10 @@ class Telemetry:
                 del self._parts[f]
 
     def _send(self, kind: str, rec: dict) -> None:
-        msg = json.dumps({"drone": self.drone, "mission": self.mission, "kind": kind, "t": time.time(), "rec": rec},
-                         separators=(",", ":")).encode()
+        msg = json.dumps(
+            {"drone": self.drone, "mission": self.mission, "kind": kind, "t": time.time(), "rec": rec},
+            separators=(",", ":"),
+        ).encode()
         try:
             self.out.sendto(msg, self.truth_to)
         except OSError as e:

@@ -1,4 +1,5 @@
 """Telemetry inside the MPEG-TS: one KLV packet per video frame (same PTS) holding the tel record as JSON."""
+
 from __future__ import annotations
 
 import json
@@ -20,7 +21,7 @@ def read_ber(buf: bytes, i: int) -> tuple[int, int]:
     if first < 0x80:
         return first, i + 1
     k = first & 0x7F
-    return int.from_bytes(buf[i + 1:i + 1 + k], "big"), i + 1 + k
+    return int.from_bytes(buf[i + 1 : i + 1 + k], "big"), i + 1 + k
 
 
 def encode(key: bytes, value: bytes) -> bytes:
@@ -31,11 +32,11 @@ def decode(buf: bytes) -> list[tuple[bytes, bytes]]:
     """All (key, value) pairs in a packet; stops at a truncated tail."""
     out, i = [], 0
     while i + 17 <= len(buf):
-        key = bytes(buf[i:i + 16])
+        key = bytes(buf[i : i + 16])
         n, j = read_ber(buf, i + 16)
         if j + n > len(buf):
             break
-        out.append((key, bytes(buf[j:j + n])))
+        out.append((key, bytes(buf[j : j + n])))
         i = j + n
     return out
 

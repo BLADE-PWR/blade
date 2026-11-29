@@ -14,12 +14,12 @@ import {
   droneName,
   type Filter,
   latencyS,
+  type ShownAlert,
+  type Situation,
   seeking,
   shownFrame,
   shownMap,
-  type ShownAlert,
   shownWorld,
-  type Situation,
   stageTimes,
   transmitting,
   worldNow,
@@ -66,15 +66,26 @@ export function Command({ sit, sids, sid, main, onDrone, onOperator }: Props) {
     if (a.xy) setCentre({ xy: a.xy, at: Date.now() });
   };
   const map = (
-    <MapView sit={sit} focus={sid} selected={selected} onSelect={setSelected} centre={centre} alert={alert}
-      filter={ALL} overview layer={layer} />
+    <MapView
+      sit={sit}
+      focus={sid}
+      selected={selected}
+      onSelect={setSelected}
+      centre={centre}
+      alert={alert}
+      filter={ALL}
+      overview
+      layer={layer}
+    />
   );
 
   if (main === "video") {
     return (
       <div className="operator">
         <aside className="side-col">
-          <section className="panel map-panel" aria-label="Overview map">{map}</section>
+          <section className="panel map-panel" aria-label="Overview map">
+            {map}
+          </section>
           <StatePanel sit={sit} sid={sid} />
           <AccuracyPanel sit={sit} sid={sid} />
           <Settings sit={sit} drone={drone} layer={layer} onLayer={setLayer} />
@@ -83,7 +94,9 @@ export function Command({ sit, sids, sid, main, onDrone, onOperator }: Props) {
           <div className="thumbs" role="group" aria-label="Drone choice">
             {sids.map((s) => (
               <button key={s} className="thumb-card" aria-pressed={s === sid} onClick={() => pickDrone(s)}>
-                <span className="panel-head"><DroneName sit={sit} sid={s} now={now} /></span>
+                <span className="panel-head">
+                  <DroneName sit={sit} sid={s} now={now} />
+                </span>
                 <DroneVideo sit={sit} sid={s} thumb />
               </button>
             ))}
@@ -111,30 +124,47 @@ export function Command({ sit, sids, sid, main, onDrone, onOperator }: Props) {
       <section className="panel command-map" aria-label="Map of all drones">
         {map}
         <div className="map-summary">
-          <span>objects: <span className="mono value">{shownWorld(sit, sid).objects.size}</span></span>
-          <span>drones sending: <span className="mono value">{live} of {sids.length}</span></span>
-          <span>alerts: <span className="mono value">{alerts.length}</span></span>
+          <span>
+            objects: <span className="mono value">{shownWorld(sit, sid).objects.size}</span>
+          </span>
+          <span>
+            drones sending:{" "}
+            <span className="mono value">
+              {live} of {sids.length}
+            </span>
+          </span>
+          <span>
+            alerts: <span className="mono value">{alerts.length}</span>
+          </span>
         </div>
       </section>
       <aside className="side-col">
         <section className="panel" aria-label="Drones">
-          <div className="panel-head"><strong>Drones</strong></div>
+          <div className="panel-head">
+            <strong>Drones</strong>
+          </div>
           <ul className="rows">
             {sids.map((s) => (
               <li key={s}>
                 <button className="row drone-row" aria-pressed={s === sid} onClick={() => pickDrone(s)}>
                   <DroneThumb sit={sit} sid={s} />
-                  <span className="row-text"><DroneName sit={sit} sid={s} now={now} /></span>
+                  <span className="row-text">
+                    <DroneName sit={sit} sid={s} now={now} />
+                  </span>
                 </button>
                 {s === sid && (
-                  <button className="primary open-operator" onClick={onOperator}>Open in operator view</button>
+                  <button className="primary open-operator" onClick={onOperator}>
+                    Open in operator view
+                  </button>
                 )}
               </li>
             ))}
           </ul>
         </section>
         <section className="panel tabs" aria-label="Alerts">
-          <div className="panel-head"><strong>Alerts</strong> <span className="mono muted">{alerts.length}</span></div>
+          <div className="panel-head">
+            <strong>Alerts</strong> <span className="mono muted">{alerts.length}</span>
+          </div>
           <AlertList alerts={alerts} picked={alert?.key ?? null} onPick={pickAlert} now={worldNow(sit)} />
         </section>
         <ServiceLine sit={sit} drone={drone} onSettings={() => setSettings(!settings)} />
@@ -148,9 +178,17 @@ export function Command({ sit, sids, sid, main, onDrone, onOperator }: Props) {
 function DroneVideo({ sit, sid, thumb = false }: { sit: Situation; sid: string; thumb?: boolean }) {
   const d = sit.drones.get(sid);
   const shown = d ? shownFrame(d) : { preview: null, dets: null };
-  return <Video sid={sid} name={droneName(sit, sid)} shown={shown} geo={thumb ? null : d?.geo}
-    objects={worldOf(sit, d).objects}
-    labels={!thumb} seeking={seeking(d, Date.now() / 1000)} />;
+  return (
+    <Video
+      sid={sid}
+      name={droneName(sit, sid)}
+      shown={shown}
+      geo={thumb ? null : d?.geo}
+      objects={worldOf(sit, d).objects}
+      labels={!thumb}
+      seeking={seeking(d, Date.now() / 1000)}
+    />
+  );
 }
 
 function DroneThumb({ sit, sid }: { sit: Situation; sid: string }) {
@@ -166,9 +204,15 @@ function DroneName({ sit, sid, now }: { sit: Situation; sid: string; now: number
   const silent = d?.lastFrameAt ? ` for ${(now - d.lastFrameAt).toFixed(0)} s` : "";
   return (
     <>
-      <span className="inline-dot"><strong>Drone {droneName(sit, sid)}</strong><span className={on ? "dot ok" : "dot warn"} /></span>
-      {on ? <span className="mono muted">{fps === undefined ? "" : `${fps.toFixed(0)} fps`}</span>
-        : <span className="slow">no frames{silent}</span>}
+      <span className="inline-dot">
+        <strong>Drone {droneName(sit, sid)}</strong>
+        <span className={on ? "dot ok" : "dot warn"} />
+      </span>
+      {on ? (
+        <span className="mono muted">{fps === undefined ? "" : `${fps.toFixed(0)} fps`}</span>
+      ) : (
+        <span className="slow">no frames{silent}</span>
+      )}
       {on && <span className="muted">objects in frame: {d.geo?.pts.length ?? 0}</span>}
     </>
   );
@@ -183,11 +227,14 @@ function ServiceLine({ sit, drone, onSettings }: LineProps) {
     <section className="panel service-line mono" aria-label="State">
       <strong>State</strong>
       <span className="inline-dot">
-        <span className={sit.diag.size ? "dot ok" : "dot warn"} />services reporting: {sit.diag.size}
+        <span className={sit.diag.size ? "dot ok" : "dot warn"} />
+        services reporting: {sit.diag.size}
       </span>
       {detector !== undefined && <span>detector {(detector * 1000).toFixed(0)} ms</span>}
       {latency !== null && <span className="muted">total {(latency * 1000).toFixed(0)} ms</span>}
-      <button className="push" onClick={onSettings}>Settings</button>
+      <button className="push" onClick={onSettings}>
+        Settings
+      </button>
     </section>
   );
 }
@@ -211,7 +258,8 @@ function StatePanel({ sit, sid }: { sit: Situation; sid: string | null }) {
           const ms = st?.latency_ms == null ? "" : `, ${st.latency_ms.toFixed(0)} ms`;
           return (
             <span key={d.service} className="inline-dot">
-              <span className={st ? "dot ok" : "dot warn"} />{d.service}
+              <span className={st ? "dot ok" : "dot warn"} />
+              {d.service}
               <span className="muted push">{st ? `${st.fps_out.toFixed(0)} fps${ms}` : "none"}</span>
             </span>
           );
@@ -226,9 +274,12 @@ const perGroup = <T,>(groups: [string, T][], text: (g: T) => string, none: strin
   groups.length ? groups.map(([grp, g]) => `${nameOf(grp)} ${text(g)}`).join(" · ") : none;
 
 const percent = (v?: number) => `${Math.round((v ?? 0) * 100)}%`;
-const hiddenCount = (h?: HiddenCountEval) => !h?.n ? "no hidden badge yet"
-  : `${percent(h.exact)} exact, ${percent(h.within_1)} within 1, on average ${(h.mean_diff ?? 0) > 0 ? "+" : ""}${
-    (h.mean_diff ?? 0).toFixed(1)}`;
+const hiddenCount = (h?: HiddenCountEval) =>
+  !h?.n
+    ? "no hidden badge yet"
+    : `${percent(h.exact)} exact, ${percent(h.within_1)} within 1, on average ${(h.mean_diff ?? 0) > 0 ? "+" : ""}${(
+        h.mean_diff ?? 0
+      ).toFixed(1)}`;
 
 /** The pipeline against the game's sim truth, from the evaluator. For testing: only a simulation has truth. */
 function AccuracyPanel({ sit, sid }: { sit: Situation; sid: string | null }) {
@@ -243,14 +294,29 @@ function AccuracyPanel({ sit, sid }: { sit: Situation; sid: string | null }) {
       </div>
       <dl className="summary">
         <dt>Position error (median)</dt>
-        <dd>{perGroup(groups.filter(([, g]) => g.n > 0), (g) => metres(g.cep50_m), "nothing matched")}</dd>
+        <dd>
+          {perGroup(
+            groups.filter(([, g]) => g.n > 0),
+            (g) => metres(g.cep50_m),
+            "nothing matched",
+          )}
+        </dd>
         <dt>Detected, in view now</dt>
-        <dd>{perGroup(groups.filter(([, g]) => g.in_view > 0), (g) => `${g.detected} of ${g.in_view}`,
-          "nothing in view")}</dd>
+        <dd>
+          {perGroup(
+            groups.filter(([, g]) => g.in_view > 0),
+            (g) => `${g.detected} of ${g.in_view}`,
+            "nothing in view",
+          )}
+        </dd>
         <dt>30 s prediction error (median)</dt>
-        <dd>{perGroup(Object.entries(e.prediction ?? {}),
-          (p) => `${metres(p.cep50_m)}, ${metres(p.still_cep50_m)} if taken as standing still`,
-          "no moving object checked yet")}</dd>
+        <dd>
+          {perGroup(
+            Object.entries(e.prediction ?? {}),
+            (p) => `${metres(p.cep50_m)}, ${metres(p.still_cep50_m)} if taken as standing still`,
+            "no moving object checked yet",
+          )}
+        </dd>
         <dt>Hidden badges, count against truth</dt>
         <dd>{hiddenCount(e.hidden_count)}</dd>
       </dl>
@@ -260,8 +326,12 @@ function AccuracyPanel({ sit, sid }: { sit: Situation; sid: string | null }) {
 
 // The detector model of one drone; switching takes effect on its next frame and resets its box threshold.
 const RULE_NAMES: Record<string, string> = {
-  vehicle_group: "Vehicle group", lost_contact: "Lost contact", uncertain_position: "Uncertain position",
-  infantry_resolution: "Infantry resolution", explosion_near: "Explosion nearby", zone: "Zone",
+  vehicle_group: "Vehicle group",
+  lost_contact: "Lost contact",
+  uncertain_position: "Uncertain position",
+  infantry_resolution: "Infantry resolution",
+  explosion_near: "Explosion nearby",
+  zone: "Zone",
   group_motion: "Group motion",
 };
 
@@ -277,7 +347,8 @@ function RulePicker({ wid }: { wid: string }) {
     let current = true; // a late answer for the previous world must not overwrite this one
     setRules(null);
     setError(null);
-    getJSON<Rules>(path).then((r) => current && setRules(r))
+    getJSON<Rules>(path)
+      .then((r) => current && setRules(r))
       .catch((e: Error) => current && setError(`Cannot read the alert rules: ${e.message}`));
     return () => {
       current = false;
@@ -297,8 +368,8 @@ function RulePicker({ wid }: { wid: string }) {
     <div className="rules">
       {Object.entries(rules).map(([name, p]) => (
         <label key={name}>
-          <input type="checkbox" checked={p.enabled !== false} onChange={(e) => toggle(name, e.target.checked)} />
-          {" "}{RULE_NAMES[name] ?? name}
+          <input type="checkbox" checked={p.enabled !== false} onChange={(e) => toggle(name, e.target.checked)} />{" "}
+          {RULE_NAMES[name] ?? name}
         </label>
       ))}
       {error && <span className="error">{error}</span>}
@@ -340,8 +411,12 @@ function ModelPicker({ sid }: { sid: string }) {
   const auto = model?.model === "auto";
   useEffect(() => {
     if (!auto) return;
-    const poll = () => getJSON<StreamModel>(path).then((m) => setModel((old) => old?.model === "auto" && (old.active !== m.active || old.px !== m.px) ? m : old))
-      .catch(() => undefined); // the label is a hint: a missed answer leaves the last one
+    const poll = () =>
+      getJSON<StreamModel>(path)
+        .then((m) =>
+          setModel((old) => (old?.model === "auto" && (old.active !== m.active || old.px !== m.px) ? m : old)),
+        )
+        .catch(() => undefined); // the label is a hint: a missed answer leaves the last one
     const timer = setInterval(poll, 2000);
     return () => clearInterval(timer);
   }, [auto, path]);
@@ -359,7 +434,9 @@ function ModelPicker({ sid }: { sid: string }) {
     <div className="model-picker">
       <select value={model.model} onChange={(e) => choose(e.target.value)} aria-label="Detector model">
         <option value="auto">auto (by scale)</option>
-        {models.map((m) => <option key={m}>{m}</option>)}
+        {models.map((m) => (
+          <option key={m}>{m}</option>
+        ))}
       </select>
       {auto && <span className="muted mono">{autoState(model)}</span>}
       {error && <span className="error">{error}</span>}
@@ -382,8 +459,13 @@ const overridden = (value: number | null | undefined, fromYaml: number | null | 
   value && value !== fromYaml ? String(value) : "";
 
 function toDraft(r: RouteRow): Draft {
-  return { model: r.model, loaded: r.loaded, yaml: r.yaml, min: overridden(r.min_px, r.yaml?.min_px),
-    max: overridden(r.max_px, r.yaml?.max_px) };
+  return {
+    model: r.model,
+    loaded: r.loaded,
+    yaml: r.yaml,
+    min: overridden(r.min_px, r.yaml?.min_px),
+    max: overridden(r.max_px, r.yaml?.max_px),
+  };
 }
 
 const orNull = (text: string) => (text.trim() === "" ? null : Number(text));
@@ -423,50 +505,93 @@ function AutoModels() {
   const apply = () =>
     send<Route>("PUT", "/api/routing", {
       models: rows.map((r) => ({ model: r.model, min_px: orNull(r.min), max_px: orNull(r.max) })),
-      margin: Number(margin), hold_s: Number(holdS),
-    }).then(show).catch((e: Error) => setError(`Not saved: ${e.message}`));
+      margin: Number(margin),
+      hold_s: Number(holdS),
+    })
+      .then(show)
+      .catch((e: Error) => setError(`Not saved: ${e.message}`));
   // Turning it on drops the saved routing at once; turning it off only unlocks the fields, Apply saves them.
   const toggleDefault = (on: boolean) =>
-    on ? send<Route>("DELETE", "/api/routing").then(show).catch((e: Error) => setError(`Not reset: ${e.message}`))
+    on
+      ? send<Route>("DELETE", "/api/routing")
+          .then(show)
+          .catch((e: Error) => setError(`Not reset: ${e.message}`))
       : setUseDefault(false);
   const addable = available.filter((id) => !rows.some((r) => r.model === id));
 
   return (
     <div className="auto-models">
       <label>
-        <input type="checkbox" checked={useDefault} onChange={(e) => toggleDefault(e.target.checked)} />
-        {" "}Use default configuration
+        <input type="checkbox" checked={useDefault} onChange={(e) => toggleDefault(e.target.checked)} /> Use default
+        configuration
       </label>
       <fieldset className="auto-fields" disabled={useDefault}>
         {rows.map((r, i) => (
           <div className="auto-model" key={r.model}>
-            <span className="mono">{r.model}{!r.loaded && <span className="error"> (not loaded)</span>}</span>
+            <span className="mono">
+              {r.model}
+              {!r.loaded && <span className="error"> (not loaded)</span>}
+            </span>
             <div className="auto-row">
               {(["min", "max"] as const).map((k) => (
-                <label key={k}>{k} px <input type="number" min={0} value={r[k]}
-                  placeholder={String(r.yaml?.[`${k}_px`] ?? "–")} onChange={(e) => edit(i, { [k]: e.target.value })}
-                  aria-label={`${r.model} ${k === "min" ? "smallest" : "largest"} object, px`} /></label>
+                <label key={k}>
+                  {k} px{" "}
+                  <input
+                    type="number"
+                    min={0}
+                    value={r[k]}
+                    placeholder={String(r.yaml?.[`${k}_px`] ?? "–")}
+                    onChange={(e) => edit(i, { [k]: e.target.value })}
+                    aria-label={`${r.model} ${k === "min" ? "smallest" : "largest"} object, px`}
+                  />
+                </label>
               ))}
             </div>
             <div className="auto-row">
-              <button onClick={() => move(i, -1)} disabled={i === 0} aria-label={`${r.model} higher priority`}>Up</button>
-              <button onClick={() => move(i, 1)} disabled={i === rows.length - 1}
-                aria-label={`${r.model} lower priority`}>Down</button>
-              <button onClick={() => setRows(rows.filter((_, k) => k !== i))}
-                aria-label={`Remove ${r.model}`}>Remove</button>
+              <button onClick={() => move(i, -1)} disabled={i === 0} aria-label={`${r.model} higher priority`}>
+                Up
+              </button>
+              <button
+                onClick={() => move(i, 1)}
+                disabled={i === rows.length - 1}
+                aria-label={`${r.model} lower priority`}
+              >
+                Down
+              </button>
+              <button onClick={() => setRows(rows.filter((_, k) => k !== i))} aria-label={`Remove ${r.model}`}>
+                Remove
+              </button>
             </div>
           </div>
         ))}
         <div className="auto-row">
-          <select value="" onChange={(e) => e.target.value && setRows([...rows, { model: e.target.value, loaded: true,
-            min: "", max: "" }])} aria-label="Add a model" disabled={addable.length === 0}>
+          <select
+            value=""
+            onChange={(e) =>
+              e.target.value && setRows([...rows, { model: e.target.value, loaded: true, min: "", max: "" }])
+            }
+            aria-label="Add a model"
+            disabled={addable.length === 0}
+          >
             <option value="">Add a model</option>
-            {addable.map((id) => <option key={id}>{id}</option>)}
+            {addable.map((id) => (
+              <option key={id}>{id}</option>
+            ))}
           </select>
-          <label>margin <input type="number" min={0} max={0.99} step={0.05} value={margin}
-            onChange={(e) => setMargin(e.target.value)} /></label>
-          <label>hold s <input type="number" min={0} step={0.5} value={holdS}
-            onChange={(e) => setHoldS(e.target.value)} /></label>
+          <label>
+            margin{" "}
+            <input
+              type="number"
+              min={0}
+              max={0.99}
+              step={0.05}
+              value={margin}
+              onChange={(e) => setMargin(e.target.value)}
+            />
+          </label>
+          <label>
+            hold s <input type="number" min={0} step={0.5} value={holdS} onChange={(e) => setHoldS(e.target.value)} />
+          </label>
         </div>
         <div className="auto-row">
           <button onClick={apply}>Apply</button>
@@ -483,7 +608,9 @@ function Settings({ sit, drone, layer, onLayer }: SettingsProps) {
   const wid = drone?.wid ?? sit.session?.replays[0]?.wid; // the shown drone's world
   return (
     <section className="panel settings" aria-label="Settings">
-      <div className="panel-head"><strong>Settings</strong></div>
+      <div className="panel-head">
+        <strong>Settings</strong>
+      </div>
       <div className="setting">
         <span className="muted">Map</span>
         <span className="mono">{shownMap(sit, drone?.sid ?? null) ?? "waiting for a drone"}</span>
@@ -492,8 +619,12 @@ function Settings({ sit, drone, layer, onLayer }: SettingsProps) {
       <div className="setting">
         <span className="muted">Background</span>
         <div className="switch" role="group" aria-label="Map background">
-          <button aria-pressed={layer === "auto"} onClick={() => onLayer("auto")}>Orthophoto</button>
-          <button aria-pressed={layer === "hillshade"} onClick={() => onLayer("hillshade")}>Hillshade</button>
+          <button aria-pressed={layer === "auto"} onClick={() => onLayer("auto")}>
+            Orthophoto
+          </button>
+          <button aria-pressed={layer === "hillshade"} onClick={() => onLayer("hillshade")}>
+            Hillshade
+          </button>
         </div>
       </div>
       <div className="setting">
@@ -509,10 +640,10 @@ function Settings({ sit, drone, layer, onLayer }: SettingsProps) {
         <details className="auto-details">
           <summary>Model ranges</summary>
           <p className="muted">
-            What a drone on "auto" chooses from, first match wins. Min px and max px are the smallest and largest
-            size, in pixels on the model's input, of a 1.8 m object where the camera aims: zoom and range decide it.
-            An empty field is the model's own range (grey). When no model covers the scale, nothing is detected, so
-            no flickering boxes.
+            What a drone on "auto" chooses from, first match wins. Min px and max px are the smallest and largest size,
+            in pixels on the model's input, of a 1.8 m object where the camera aims: zoom and range decide it. An empty
+            field is the model's own range (grey). When no model covers the scale, nothing is detected, so no flickering
+            boxes.
           </p>
           <AutoModels />
         </details>

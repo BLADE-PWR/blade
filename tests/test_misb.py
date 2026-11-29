@@ -1,4 +1,5 @@
 """MISB ST 0601.8 encoding, checked against the example values and bytes printed in the standard."""
+
 import math
 import struct
 
@@ -8,23 +9,26 @@ from blade_common import geo, klv, misb
 from blade_common.klv import read_ber
 
 
-@pytest.mark.parametrize("value,args,hexbytes", [  # ST 0601.8 section 8, "Example Value" / "Example LS Packet"
-    (159.9744, ("u", 0, 360, 2), "71C2"),  # Tag 5 Platform Heading
-    (-0.4315251, ("s", 20, 2), "FD3D"),  # Tag 6 Platform Pitch
-    (3.405814, ("s", 50, 2), "08B8"),  # Tag 7 Platform Roll
-    (60.1768229669783, ("s", 90, 4), "5595B66D"),  # Tag 13 Sensor Latitude
-    (128.426759042045, ("s", 180, 4), "5B5360C4"),  # Tag 14 Sensor Longitude
-    (14190.72, ("u", -900, 19000, 2), "C221"),  # Tag 15 Sensor True Altitude
-    (144.5713, ("u", 0, 180, 2), "CD9C"),  # Tag 16 HFOV
-    (152.6436, ("u", 0, 180, 2), "D917"),  # Tag 17 VFOV
-    (160.719211474396, ("u", 0, 360, 4), "724A0A20"),  # Tag 18 Sensor Relative Azimuth
-    (-168.792324833941, ("s", 180, 4), "87F84B86"),  # Tag 19 Sensor Relative Elevation
-    (176.865437690572, ("u", 0, 360, 4), "7DC55ECE"),  # Tag 20 Sensor Relative Roll
-    (68590.9833, ("u", 0, 5_000_000, 4), "03830926"),  # Tag 21 Slant Range (printed rounded: 68590.98)
-    (-10.5423886331461, ("s", 90, 4), "F101A229"),  # Tag 23 Frame Center Latitude
-    (29.157890122923, ("s", 180, 4), "14BC082B"),  # Tag 24 Frame Center Longitude
-    (3216.037, ("u", -900, 19000, 2), "34F3"),  # Tag 25 Frame Center Elevation
-])
+@pytest.mark.parametrize(
+    "value,args,hexbytes",
+    [  # ST 0601.8 section 8, "Example Value" / "Example LS Packet"
+        (159.9744, ("u", 0, 360, 2), "71C2"),  # Tag 5 Platform Heading
+        (-0.4315251, ("s", 20, 2), "FD3D"),  # Tag 6 Platform Pitch
+        (3.405814, ("s", 50, 2), "08B8"),  # Tag 7 Platform Roll
+        (60.1768229669783, ("s", 90, 4), "5595B66D"),  # Tag 13 Sensor Latitude
+        (128.426759042045, ("s", 180, 4), "5B5360C4"),  # Tag 14 Sensor Longitude
+        (14190.72, ("u", -900, 19000, 2), "C221"),  # Tag 15 Sensor True Altitude
+        (144.5713, ("u", 0, 180, 2), "CD9C"),  # Tag 16 HFOV
+        (152.6436, ("u", 0, 180, 2), "D917"),  # Tag 17 VFOV
+        (160.719211474396, ("u", 0, 360, 4), "724A0A20"),  # Tag 18 Sensor Relative Azimuth
+        (-168.792324833941, ("s", 180, 4), "87F84B86"),  # Tag 19 Sensor Relative Elevation
+        (176.865437690572, ("u", 0, 360, 4), "7DC55ECE"),  # Tag 20 Sensor Relative Roll
+        (68590.9833, ("u", 0, 5_000_000, 4), "03830926"),  # Tag 21 Slant Range (printed rounded: 68590.98)
+        (-10.5423886331461, ("s", 90, 4), "F101A229"),  # Tag 23 Frame Center Latitude
+        (29.157890122923, ("s", 180, 4), "14BC082B"),  # Tag 24 Frame Center Longitude
+        (3216.037, ("u", -900, 19000, 2), "34F3"),  # Tag 25 Frame Center Elevation
+    ],
+)
 def test_values_encode_as_the_standard_examples(value, args, hexbytes):
     kind, *rest = args
     got = misb.unsigned(value, *rest) if kind == "u" else misb.signed(value, *rest)
@@ -38,10 +42,23 @@ def test_timestamp_and_checksum_match_the_standard_examples():
 
 
 def tel(**over):
-    t = {"frame": 7, "t_capture": 1764100000.123456, "drone": "uav1", "mission": "arma-live1", "map": "altis",
-         "camera": {"pos_asl": [1000.0, 2000.0, 300.0], "x_axis": [1, 0, 0], "y_axis": [0, 0.6, 0.8],
-                    "z_axis": [0, 0.8, -0.6], "hfov_deg": 20.0, "vfov_deg": 11.25},
-         "range_m": 500.0, "image": {"w": 1920, "h": 1080}}
+    t = {
+        "frame": 7,
+        "t_capture": 1764100000.123456,
+        "drone": "uav1",
+        "mission": "arma-live1",
+        "map": "altis",
+        "camera": {
+            "pos_asl": [1000.0, 2000.0, 300.0],
+            "x_axis": [1, 0, 0],
+            "y_axis": [0, 0.6, 0.8],
+            "z_axis": [0, 0.8, -0.6],
+            "hfov_deg": 20.0,
+            "vfov_deg": 11.25,
+        },
+        "range_m": 500.0,
+        "image": {"w": 1920, "h": 1080},
+    }
     return t | over
 
 
@@ -55,7 +72,7 @@ def parse(buf: bytes) -> list[tuple[int, bytes]]:
     while i < len(buf):
         tag = buf[i]
         n, j = read_ber(buf, i + 1)
-        items.append((tag, buf[j:j + n]))
+        items.append((tag, buf[j : j + n]))
         i = j + n
     return items
 
@@ -86,12 +103,18 @@ def cam(f, u):
     return {"z_axis": f, "y_axis": u}
 
 
-@pytest.mark.parametrize("c,expected", [
-    (cam([0, 1, 0], [0, 0, 1]), (0, 0, 0)),  # north, level
-    (cam([math.cos(math.radians(30)), 0, -0.5], [0.5, 0, math.cos(math.radians(30))]), (90, -30, 0)),  # east, 30 down
-    (cam([0, 0, -1], [1, 0, 0]), (90, -90, 0)),  # straight down, top of the image east
-    (cam([0, 1, 0], [math.sin(math.radians(10)), 0, math.cos(math.radians(10))]), (0, 0, 10)),  # rolled clockwise
-])
+@pytest.mark.parametrize(
+    "c,expected",
+    [
+        (cam([0, 1, 0], [0, 0, 1]), (0, 0, 0)),  # north, level
+        (
+            cam([math.cos(math.radians(30)), 0, -0.5], [0.5, 0, math.cos(math.radians(30))]),
+            (90, -30, 0),
+        ),  # east, 30 down
+        (cam([0, 0, -1], [1, 0, 0]), (90, -90, 0)),  # straight down, top of the image east
+        (cam([0, 1, 0], [math.sin(math.radians(10)), 0, math.cos(math.radians(10))]), (0, 0, 10)),  # rolled clockwise
+    ],
+)
 def test_camera_angles_follow_the_standard(c, expected):
     got = misb.camera_angles(c)
     assert got == pytest.approx(expected, abs=1e-6)

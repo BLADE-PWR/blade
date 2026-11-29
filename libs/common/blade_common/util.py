@@ -38,14 +38,14 @@ def inside(poly, x: float, y: float) -> bool:
 def zip_root(z: zipfile.ZipFile, marker: str) -> str | None:
     """The folder inside the zip that holds `marker` ("" for the top level), or None."""
     hit = next((n for n in z.namelist() if n.endswith(marker)), None)
-    return None if hit is None else hit[:-len(marker)]
+    return None if hit is None else hit[: -len(marker)]
 
 
 def extract(z: zipfile.ZipFile, prefix: str, dest: Path) -> None:
     """Extract everything under prefix into dest, skipping paths that would escape it."""
     for n in z.namelist():
         if n.startswith(prefix) and not n.endswith("/") and ".." not in n:
-            target = dest / n[len(prefix):]
+            target = dest / n[len(prefix) :]
             target.parent.mkdir(parents=True, exist_ok=True)
             with z.open(n) as src, open(target, "wb") as dst:
                 shutil.copyfileobj(src, dst)

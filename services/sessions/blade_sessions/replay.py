@@ -3,6 +3,7 @@ ingest (POST /push/{sid}?wid=) with its truth sent to the truth port: segment af
 had live, each its own MPEG-TS stream, so each its own push), each when the clock reaches it. A drone that joined
 the mission later, or came back after a gap, does so on the timeline as it did live. From ingest onwards the drones
 look like live ones. Control: pause, speed, seek, step N frames, loop."""
+
 from __future__ import annotations
 
 import asyncio
@@ -43,8 +44,9 @@ class Track:
         self.times = [e["t"] - t0 for e in self.index]  # s from the track's own start
         self.offsets = [e["o"] for e in self.index]
         self.size = self.index[-1]["o"] + self.index[-1]["n"]
-        self.truth = sorted((dict(r, t=r["t"] - t0) for r in load_truth(self.dir)), key=lambda r: r["t"]) \
-            if send_truth else []
+        self.truth = (
+            sorted((dict(r, t=r["t"] - t0) for r in load_truth(self.dir)), key=lambda r: r["t"]) if send_truth else []
+        )
         self.truth_times = [r["t"] for r in self.truth]
         self.end_s = self.start_s + self.times[-1]
         self.frames: list[int] | None = None  # frame_ends, loaded on the first step
@@ -161,8 +163,10 @@ class Replay:
 
     def start(self) -> None:
         self._tasks = [asyncio.create_task(self._conduct(), name=f"replay-{self.wid}")]
-        self._tasks += [asyncio.create_task(self._push(segs), name=f"replay-{self.wid}-{segs[0].sid}")
-                        for segs in self.drones.values()]
+        self._tasks += [
+            asyncio.create_task(self._push(segs), name=f"replay-{self.wid}-{segs[0].sid}")
+            for segs in self.drones.values()
+        ]
 
     async def stop(self) -> None:
         for task in self._tasks:
@@ -172,8 +176,14 @@ class Replay:
                 await task
         self.state = "stopped"
 
-    def patch(self, paused: bool | None = None, speed: float | None = None, seek_s: float | None = None,
-              step: int | None = None, loop: bool | None = None) -> None:
+    def patch(
+        self,
+        paused: bool | None = None,
+        speed: float | None = None,
+        seek_s: float | None = None,
+        step: int | None = None,
+        loop: bool | None = None,
+    ) -> None:
         if loop is not None:
             self.clock.set_loop(loop)
         if speed is not None and speed > 0:
@@ -188,14 +198,30 @@ class Replay:
     def info(self) -> dict:
         c = self.clock
         state = self.state if self.state in ("stopped", "failed") else "paused" if c.paused else "playing"
-        return {"wid": self.wid, "recording": self.recording, "started": self.started, "state": state,
-                "position_s": round(c.position(), 3), "duration_s": round(self.duration_s, 2), "speed": c.speed,
-                "paused": c.paused, "loop": c.loop, "loops": self.loops, "generation": c.generation,
-                "error": self.error,
-                "drones": [{"name": name, "sid": segs[0].sid, "start_s": round(segs[0].start_s, 3),
-                            "segments": [[round(s.start_s, 3), round(s.end_s, 3)] for s in segs],
-                            "error": next((s.error for s in segs if s.error), None)}
-                           for name, segs in self.drones.items()]}
+        return {
+            "wid": self.wid,
+            "recording": self.recording,
+            "started": self.started,
+            "state": state,
+            "position_s": round(c.position(), 3),
+            "duration_s": round(self.duration_s, 2),
+            "speed": c.speed,
+            "paused": c.paused,
+            "loop": c.loop,
+            "loops": self.loops,
+            "generation": c.generation,
+            "error": self.error,
+            "drones": [
+                {
+                    "name": name,
+                    "sid": segs[0].sid,
+                    "start_s": round(segs[0].start_s, 3),
+                    "segments": [[round(s.start_s, 3), round(s.end_s, 3)] for s in segs],
+                    "error": next((s.error for s in segs if s.error), None),
+                }
+                for name, segs in self.drones.items()
+            ],
+        }
 
     def _send_truth(self, sid: str, r: dict) -> None:
         msg = {"sid": sid, "wid": self.wid, "kind": r["kind"], "t": time.time(), "rec": r["rec"]}
@@ -230,8 +256,9 @@ class Replay:
                         await c.jumped(c.generation)
                         seg = segment_at(segments, c.position())
                         continue
-                    r = await client.post(url, params={"wid": self.wid},
-                                          content=seg.body(c, self._send_truth, segments))
+                    r = await client.post(
+                        url, params={"wid": self.wid}, content=seg.body(c, self._send_truth, segments)
+                    )
                     r.raise_for_status()
                     if seg.done_at == c.generation:  # it played to its end: the next one
                         i = segments.index(seg) + 1

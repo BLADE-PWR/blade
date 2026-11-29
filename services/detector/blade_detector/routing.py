@@ -2,6 +2,7 @@
 works: {object_m, min_px, max_px}, the pixels an object of object_m metres at the rangefinder point takes at the
 model's input. The routing (an ordered set of models, optional per-model overrides of min_px / max_px) is what the
 operator sets; the first model whose range holds the frame runs it, and none runs it when no range does."""
+
 from __future__ import annotations
 
 import math
@@ -26,6 +27,7 @@ class Entry(BaseModel):
 class Routing(BaseModel):
     """The body of PUT /routing and what KV "routing" holds. Whether a range is empty depends on model.yaml, so
     PUT /routing checks that against the packages."""
+
     models: list[Entry] = []
     # the running model keeps the stream while its range, widened by this fraction, holds it
     margin: float = Field(MARGIN, ge=0, lt=1)
@@ -55,9 +57,13 @@ def describe(routing: Routing, packages: dict[str, ModelPackage]) -> dict:
         row: dict = {"model": e.model, "loaded": pkg is not None}
         if pkg is not None:
             obj, lo, hi = scale_range(pkg, e)
-            row |= {"object_m": obj, "min_px": lo, "max_px": None if math.isinf(hi) else hi,
-                    "yaml": {"min_px": pkg.scale.get("min_px"), "max_px": pkg.scale.get("max_px")},
-                    "overridden": e.min_px is not None or e.max_px is not None}
+            row |= {
+                "object_m": obj,
+                "min_px": lo,
+                "max_px": None if math.isinf(hi) else hi,
+                "yaml": {"min_px": pkg.scale.get("min_px"), "max_px": pkg.scale.get("max_px")},
+                "overridden": e.min_px is not None or e.max_px is not None,
+            }
         out.append(row)
     return {"models": out, "margin": routing.margin, "hold_s": routing.hold_s}
 
@@ -97,8 +103,9 @@ class Router:
         s = self.streams.get(sid)
         return s.choice if s else None
 
-    def choose(self, routing: Routing, packages: dict[str, ModelPackage], sid: str, tel: dict, img_w: int,
-               img_h: int, t: float) -> Choice:
+    def choose(
+        self, routing: Routing, packages: dict[str, ModelPackage], sid: str, tel: dict, img_w: int, img_h: int, t: float
+    ) -> Choice:
         rows = _rows(routing, packages, tel, img_w, img_h)
         s = self.streams.get(sid)
         if not rows or math.isnan(rows[0][1]):  # nothing to run, or no range: the last choice stays

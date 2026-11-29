@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """grad_meh dem.asc.gz -> map package dem.tif + meta.json, heights unchanged (row 0 = north).
 The header's xllcorner / yllcorner are off by half a cell, so node (i, j) is at (i * cell, j * cell)."""
+
 import argparse
 import gzip
 import json

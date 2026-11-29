@@ -37,9 +37,10 @@ export function parseFrame(buf: ArrayBuffer): Frame {
 }
 
 function wsUrl(target: { session: string } | { mission: string }): string {
-  const q = "session" in target
-    ? new URLSearchParams({ session: target.session })
-    : new URLSearchParams({ mission: target.mission });
+  const q =
+    "session" in target
+      ? new URLSearchParams({ session: target.session })
+      : new URLSearchParams({ mission: target.mission });
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
   return `${proto}//${location.host}/ws?${q}`;
 }
@@ -65,7 +66,9 @@ function explain(text: string): string {
     const detail = (JSON.parse(text) as { detail?: string | Problem[] }).detail;
     if (typeof detail === "string") return detail;
     if (Array.isArray(detail)) return detail.map((d) => `${d.loc?.slice(1).join(".")}: ${d.msg}`).join("; ");
-  } catch { /* not JSON: show it as it is */ }
+  } catch {
+    /* not JSON: show it as it is */
+  }
   return text;
 }
 
@@ -81,8 +84,10 @@ export async function startReplay(rec: Recording): Promise<string> {
   // new ids each time, so it never mixes with the live mission or another replay; the UI shows the recorded names
   const id = () => Math.random().toString(16).slice(2, 8);
   const sids = Object.fromEntries(rec.drones.map((d) => [d.name, `rp-${id()}`]));
-  const s = await send<Session>("POST", "/sessions", { name: `Replay ${rec.scene ?? rec.id}`,
-    replays: [{ recording: rec.id, wid: `rw-${id()}`, sids, loop: true }] });
+  const s = await send<Session>("POST", "/sessions", {
+    name: `Replay ${rec.scene ?? rec.id}`,
+    replays: [{ recording: rec.id, wid: `rw-${id()}`, sids, loop: true }],
+  });
   await send("POST", `/sessions/${s.id}/start`);
   return s.id;
 }

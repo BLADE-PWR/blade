@@ -2,6 +2,7 @@
 One slot per stream (newest frame wins); waiting frames of several streams form one batch.
 MODEL=oracle uses sim truth instead (oracle.py). MODEL=auto (the default) picks the model per frame from the scale
 of the scene (routing.py); a stream gets empty detections (model "none") while no model covers it."""
+
 from __future__ import annotations
 
 import asyncio
@@ -198,7 +199,7 @@ class Detector:
             for model_id, items in by_model.items():
                 for k in range(0, len(items), MAX_BATCH):
                     try:
-                        results = await asyncio.to_thread(self.process, model_id, items[k:k + MAX_BATCH])
+                        results = await asyncio.to_thread(self.process, model_id, items[k : k + MAX_BATCH])
                     except Exception:
                         log.exception("%s: batch failed", model_id)
                         continue
@@ -222,8 +223,10 @@ class Detector:
                 self.diag.skip(sid)
             return out
         if model_id in ORACLE_IDS:
-            return [self.frame_of(env, Oracle.id, self.oracle.detect(sid, env.data["tel"]), t_in)
-                    for sid, env, _jpeg, t_in in items]
+            return [
+                self.frame_of(env, Oracle.id, self.oracle.detect(sid, env.data["tel"]), t_in)
+                for sid, env, _jpeg, t_in in items
+            ]
         pkg = self.packages.get(model_id)
         if pkg is None:
             raise RuntimeError(f"no model package {model_id} in {MODELS_DIR}")
@@ -260,9 +263,13 @@ class Detector:
 
 def _det(pkg: ModelPackage, c: int, conf: float, box, sx: float, sy: float, tid: int | None) -> dict:
     x1, y1, x2, y2 = box
-    return {"tid": tid, "cls": pkg.classes[c], "grp": pkg.group_of[c], "conf": round(conf, 3),
-            "box": [round(float(x1) * sx, 1), round(float(y1) * sy, 1), round(float(x2) * sx, 1),
-                    round(float(y2) * sy, 1)]}
+    return {
+        "tid": tid,
+        "cls": pkg.classes[c],
+        "grp": pkg.group_of[c],
+        "conf": round(conf, 3),
+        "box": [round(float(x1) * sx, 1), round(float(y1) * sy, 1), round(float(x2) * sx, 1), round(float(y2) * sy, 1)],
+    }
 
 
 svc = Detector()
@@ -285,8 +292,12 @@ async def lifespan(app: FastAPI):
     await svc.nc.subscribe("truth.>", cb=svc.on_truth)
     await svc.nc.subscribe("registry.>", cb=svc.on_truth)
     await svc.nc.subscribe("worlds.*", cb=svc.on_world_info)
-    tasks = [asyncio.create_task(svc.run()), asyncio.create_task(svc.diag.run(svc.nc)),
-             asyncio.create_task(svc.cluster.run(svc.status)), asyncio.create_task(svc.watch_models())]
+    tasks = [
+        asyncio.create_task(svc.run()),
+        asyncio.create_task(svc.diag.run(svc.nc)),
+        asyncio.create_task(svc.cluster.run(svc.status)),
+        asyncio.create_task(svc.watch_models()),
+    ]
     yield
     for t in tasks:
         t.cancel()
@@ -298,8 +309,12 @@ app = FastAPI(title="blade detector", lifespan=lifespan)
 
 @app.get("/health")
 async def health():
-    return {"ok": True, "default_model": DEFAULT_MODEL, "models": list(svc.packages),
-            "streams": {sid: svc.active_model(sid) for sid in {k[0] for k in svc.trackers}}}
+    return {
+        "ok": True,
+        "default_model": DEFAULT_MODEL,
+        "models": list(svc.packages),
+        "streams": {sid: svc.active_model(sid) for sid in {k[0] for k in svc.trackers}},
+    }
 
 
 @app.get("/models")
@@ -372,8 +387,11 @@ async def set_routing(routing: Routing):
         if e.model not in svc.packages:
             _404(e.model)
         if lacking := svc.cluster.lacking(e.model):
-            raise HTTPException(409, f"{e.model} is not loaded on {', '.join(lacking)} yet: a new package reaches "
-                                     f"every replica within {SCAN_S + HEARTBEAT_S:g} s, try again then")
+            raise HTTPException(
+                409,
+                f"{e.model} is not loaded on {', '.join(lacking)} yet: a new package reaches "
+                f"every replica within {SCAN_S + HEARTBEAT_S:g} s, try again then",
+            )
         _, lo, hi = scale_range(svc.packages[e.model], e)  # one limit alone can cross the other from model.yaml
         if lo >= hi:
             raise HTTPException(400, f"{e.model}: min_px {lo:g} must be below max_px {hi:g} (empty = model.yaml)")
@@ -405,8 +423,12 @@ async def set_conf(sid: str, body: StreamConf):
 @app.get("/cluster")
 async def cluster():
     c = svc.cluster
-    return {"me": c.me, "live": c.live, "assign": c.assign,
-            "owners": {sid: c.owner(sid) for sid in set(c.assign) | set(svc.last_frame)}}
+    return {
+        "me": c.me,
+        "live": c.live,
+        "assign": c.assign,
+        "owners": {sid: c.owner(sid) for sid in set(c.assign) | set(svc.last_frame)},
+    }
 
 
 @app.post("/detect")
@@ -416,9 +438,12 @@ async def detect_one(file: UploadFile, model: str | None = None, conf: float | N
     img = cv2.imdecode(np.frombuffer(await file.read(), np.uint8), cv2.IMREAD_COLOR)
     if img is None:
         raise HTTPException(400, "not an image")
-    (xyxy, cf, cl), = await asyncio.to_thread(detect_batch, pkg, [img], conf or pkg.conf_detect)
-    return {"model": pkg.id, "img": [img.shape[1], img.shape[0]],
-            "dets": [_det(pkg, int(c), float(s), b, 1.0, 1.0, None) for b, s, c in zip(xyxy, cf, cl)]}
+    ((xyxy, cf, cl),) = await asyncio.to_thread(detect_batch, pkg, [img], conf or pkg.conf_detect)
+    return {
+        "model": pkg.id,
+        "img": [img.shape[1], img.shape[0]],
+        "dets": [_det(pkg, int(c), float(s), b, 1.0, 1.0, None) for b, s, c in zip(xyxy, cf, cl)],
+    }
 
 
 def _404(what):

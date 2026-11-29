@@ -21,13 +21,26 @@ def built(tmp_path_factory):
     for c in range(2):
         for r in range(2):
             (d / "sat" / str(c)).mkdir(parents=True, exist_ok=True)
-            tile = full[r * TILE:(r + 1) * TILE, c * TILE:(c + 1) * TILE]
+            tile = full[r * TILE : (r + 1) * TILE, c * TILE : (c + 1) * TILE]
             rgba = np.dstack([tile, np.full(tile.shape[:2], 255, np.uint8)])
             Image.fromarray(rgba).save(d / "sat" / str(c) / f"{r}.png")
     (d / "meta.json").write_text(json.dumps({"worldName": "t", "worldSize": WORLD}))
     out = d / "pkg"
-    subprocess.run([sys.executable, str(ROOT / "terrain" / "build_ortho.py"), str(d), "--out", str(out),
-                    "--chunk", "24", "--levels", "3"], check=True, capture_output=True)
+    subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "terrain" / "build_ortho.py"),
+            str(d),
+            "--out",
+            str(out),
+            "--chunk",
+            "24",
+            "--levels",
+            "3",
+        ],
+        check=True,
+        capture_output=True,
+    )
     return Image.fromarray(full), read_orthos(out / "ortho")
 
 
@@ -43,16 +56,20 @@ def test_world_files_put_chunks_in_map_metres(built):
     assert (min(o.bottom for o in one), max(o.top for o in one)) == (0.0, WORLD)
 
 
-@pytest.mark.parametrize("x0, y0, x1, y1, w, h", [
-    (50, 40, 80, 90, 30, 50),  # 1 m/px, across tile and chunk seams
-    (10.3, 70.6, 117.9, 101.2, 150, 43),  # finer than the data, off-grid
-])
+@pytest.mark.parametrize(
+    "x0, y0, x1, y1, w, h",
+    [
+        (50, 40, 80, 90, 30, 50),  # 1 m/px, across tile and chunk seams
+        (10.3, 70.6, 117.9, 101.2, 150, 43),  # finer than the data, off-grid
+    ],
+)
 def test_crop_across_seams_matches_whole_image(built, x0, y0, x1, y1, w, h):
     full, levels = built
     got, mpp = ortho_crop(levels, x0, y0, x1, y1, w, h)
     assert mpp == 1.0
-    ref = full.transform((w, h), Image.Transform.EXTENT, (x0, WORLD - y1, x1, WORLD - y0),
-                         resample=Image.Resampling.BILINEAR)
+    ref = full.transform(
+        (w, h), Image.Transform.EXTENT, (x0, WORLD - y1, x1, WORLD - y0), resample=Image.Resampling.BILINEAR
+    )
     diff = np.abs(np.asarray(got, np.int16) - np.asarray(ref, np.int16))
     assert diff.max() <= 1
 

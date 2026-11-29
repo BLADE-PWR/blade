@@ -1,6 +1,7 @@
 """How the MPEG-TS leaves the Arma PC: file-like sinks for PyAV's muxer; TsWriter calls end_frame() after
 each frame. udp: as many TS packets per datagram as fit the MTU. tcp: a short frame queue; past
 max_queue_s of video it is emptied and frames are dropped up to the next keyframe. Reconnects by itself."""
+
 from __future__ import annotations
 
 import collections
@@ -30,7 +31,7 @@ class UdpSink:
         step = self.per_datagram * TS_PACKET
         for i in range(0, n, step):
             try:
-                self.sock.sendto(b[i:min(i + step, n)], self.addr)
+                self.sock.sendto(b[i : min(i + step, n)], self.addr)
             except OSError as e:  # server down: keep going, like a drone would
                 log.debug("send failed: %s", e)
         self._pending = b[n:]

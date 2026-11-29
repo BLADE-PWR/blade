@@ -57,8 +57,12 @@ def ts_bytes(pkg):
     t0 = time.time()
     for k in range(45):
         t = k / 30
-        tel = dict(look_at_tel(pkg.terrain, CENTRE, 1000 + k, bearing_deg=k), drone="t-uav1", mission="t-mission",
-                   t_capture=t0 + t)
+        tel = dict(
+            look_at_tel(pkg.terrain, CENTRE, 1000 + k, bearing_deg=k),
+            drone="t-uav1",
+            mission="t-mission",
+            t_capture=t0 + t,
+        )
         w.write(frame_image(k), tel, t0 + t)
     w.close()
     return bytes(sink.data)
@@ -68,7 +72,7 @@ def test_ingest_pairs_every_frame(ts_bytes):
     got = []
     src = Source(key="test", kind="replay", jpeg_w=320, jpeg_h=180, on_frame=got.append)
     for i in range(0, len(ts_bytes), 1316):
-        src.feed(ts_bytes[i:i + 1316], block=True)
+        src.feed(ts_bytes[i : i + 1316], block=True)
     src.close()
     assert src.done.wait(20)
     frames = [p.tel["frame"] for p in got]
@@ -104,9 +108,14 @@ def test_georef_hits_known_point(pkg):
     u, v = cam.project(target[None])[0]
     # soldier: bottom-centre on the terrain; tank: box centre at half its height above the terrain
     uc, vc = cam.project((target + [0, 0, 1.3])[None])[0]
-    geo = project_frame(pkg.terrain, tel, [
-        {"tid": 1, "cls": "soldier_standing", "grp": "soldier", "conf": 0.9, "box": [u - 5, v - 10, u + 5, v]},
-        {"tid": 2, "cls": "tank", "grp": "tank", "conf": 0.9, "box": [uc - 20, vc - 8, uc + 20, vc + 8]}])
+    geo = project_frame(
+        pkg.terrain,
+        tel,
+        [
+            {"tid": 1, "cls": "soldier_standing", "grp": "soldier", "conf": 0.9, "box": [u - 5, v - 10, u + 5, v]},
+            {"tid": 2, "cls": "tank", "grp": "tank", "conf": 0.9, "box": [uc - 20, vc - 8, uc + 20, vc + 8]},
+        ],
+    )
     for p in geo["pts"]:
         assert np.allclose(p["xyz"][:2], target[:2], atol=0.1)
     assert geo["range_check_m"] < 0.5 and all(geo["footprint"])
@@ -136,9 +145,11 @@ def test_oracle_box_contains_object(pkg):
 
 def test_world_passthrough_and_expiry(monkeypatch):
     w = World("w", confirm_n=1)
-    pts = [{"tid": 3, "cls": "soldier_prone", "grp": "soldier", "conf": 0.8, "xyz": [10.0, 20.0, 5.0], "sigma_m": 2.0},
-           {"tid": None, "cls": "tank", "grp": "tank", "conf": 0.3, "xyz": [1.0, 1.0, 1.0]},
-           {"tid": 9, "cls": "explosion", "grp": "explosion", "conf": 0.7, "xyz": [5.0, 5.0, 1.0]}]
+    pts = [
+        {"tid": 3, "cls": "soldier_prone", "grp": "soldier", "conf": 0.8, "xyz": [10.0, 20.0, 5.0], "sigma_m": 2.0},
+        {"tid": None, "cls": "tank", "grp": "tank", "conf": 0.3, "xyz": [1.0, 1.0, 1.0]},
+        {"tid": 9, "cls": "explosion", "grp": "explosion", "conf": 0.7, "xyz": [5.0, 5.0, 1.0]},
+    ]
     changed, events = w.observe("s1", pts, 100.0)
     assert [o.oid for o in changed] == ["w-0001"] and changed[0].model().pose == "prone"
     assert events[0]["kind"] == "explosion"
@@ -166,12 +177,29 @@ def test_stills_import(tmp_path, pkg):
         img = frame_image(k)
         Image.fromarray(img).save(ds / "images" / "val" / f"p{k}.png")
         c = tel["camera"]
-        (ds / "meta" / f"p{k}.json").write_text(json.dumps({
-            "image": f"images/val/p{k}.png", "width": 640, "height": 360, "session": "s1", "frame": 500 + k,
-            "camera": {"pos_asl": c["pos_asl"], "right_axis": c["x_axis"], "up_axis": c["y_axis"],
-                       "forward_axis": c["z_axis"], "hfov_deg": c["hfov_deg"], "vfov_deg": c["vfov_deg"]},
-            "laser_rangefinder": {"range": tel["range_m"]},
-            "objects": [{"type": "soldier", "object_id": 3, "stance": "prone", "ground_pos_asl": [1.0, 2.0, 3.0]}]}))
+        (ds / "meta" / f"p{k}.json").write_text(
+            json.dumps(
+                {
+                    "image": f"images/val/p{k}.png",
+                    "width": 640,
+                    "height": 360,
+                    "session": "s1",
+                    "frame": 500 + k,
+                    "camera": {
+                        "pos_asl": c["pos_asl"],
+                        "right_axis": c["x_axis"],
+                        "up_axis": c["y_axis"],
+                        "forward_axis": c["z_axis"],
+                        "hfov_deg": c["hfov_deg"],
+                        "vfov_deg": c["vfov_deg"],
+                    },
+                    "laser_rangefinder": {"range": tel["range_m"]},
+                    "objects": [
+                        {"type": "soldier", "object_id": 3, "stance": "prone", "ground_pos_asl": [1.0, 2.0, 3.0]}
+                    ],
+                }
+            )
+        )
     out = tmp_path / "rec"
     assert import_stills([str(ds), "--out", str(out), "--split", "val", "--map", "tiny"]) == 0
     m = json.loads((out / "manifest.json").read_text())
@@ -282,11 +310,25 @@ async def test_model_switch_does_not_reuse_track_ids(monkeypatch):
     from blade_detector.cluster import Cluster
 
     args = dict(yaml.safe_load(open(check_yaml("botsort.yaml"))), gmc_method="none", with_reid=False)
-    pkg = {m: types.SimpleNamespace(id=m, imgsz=640, auto_imgsz={}, conf_track=0.1, conf_detect=0.5,
-                                    classes=["soldier"], group_of=["soldier"], max_m=np.array([np.inf]),
-                                    tracker_args=types.SimpleNamespace(**args)) for m in ("a@1", "b@1")}
-    boxes = (np.array([[10, 10, 50, 90], [200, 10, 240, 90]], np.float32), np.array([0.9, 0.9], np.float32),
-             np.array([0, 0]))
+    pkg = {
+        m: types.SimpleNamespace(
+            id=m,
+            imgsz=640,
+            auto_imgsz={},
+            conf_track=0.1,
+            conf_detect=0.5,
+            classes=["soldier"],
+            group_of=["soldier"],
+            max_m=np.array([np.inf]),
+            tracker_args=types.SimpleNamespace(**args),
+        )
+        for m in ("a@1", "b@1")
+    }
+    boxes = (
+        np.array([[10, 10, 50, 90], [200, 10, 240, 90]], np.float32),
+        np.array([0.9, 0.9], np.float32),
+        np.array([0, 0]),
+    )
     monkeypatch.setattr(det, "detect_batch", lambda p, imgs, conf, imgsz: [boxes] * len(imgs))
     monkeypatch.setattr(det, "too_big", lambda *a: np.zeros(2, bool))
     monkeypatch.setattr(det.svc, "cluster", Cluster("one"))
@@ -357,6 +399,7 @@ class GeoMsg:
 
 def world_service(monkeypatch):
     from blade_world import main as wm
+
     nc = FakeNats()
     for name, value in (("state", {"nc": nc}), ("worlds", {}), ("clocks", {}), ("swept", {}), ("maps", {})):
         monkeypatch.setattr(wm, name, value)
@@ -473,7 +516,6 @@ async def test_session_nobody_watches_is_deleted():
     assert s.id not in orch.sessions and s.id not in orch.viewers
 
 
-
 async def test_session_is_paused_when_nobody_watches_and_stays_paused(monkeypatch):
     from blade_gateway.sessions import Orchestrator, ReplaySpec, SessionSpec
 
@@ -552,8 +594,7 @@ async def test_a_looping_replay_of_an_empty_recording_waits_instead_of_spinning(
 
 
 async def test_a_drone_that_joined_later_starts_later_and_both_follow_one_seek(tmp_path):
-    r, (first, late) = replay_of((track_dir(tmp_path / "a", 30), 0.0), (track_dir(tmp_path / "b", 10), 1.0),
-                                 speed=10.0)
+    r, (first, late) = replay_of((track_dir(tmp_path / "a", 30), 0.0), (track_dir(tmp_path / "b", 10), 1.0), speed=10.0)
     assert r.duration_s == pytest.approx(2.9)  # the longer of 2.9 s and 1.0 s + 0.9 s
     # paused at 0 while both open their files: at x10 a chunk lasts 10 ms, less than a slow first read takes
     r.patch(paused=True, seek_s=0)
@@ -726,8 +767,9 @@ async def test_a_replay_world_ends_only_when_no_push_has_been_open_for_a_while()
 async def test_a_drone_plays_its_segments_one_push_each(tmp_path):
     from blade_sessions.replay import segment_at
 
-    r, (body_a, body_b) = replay_of((track_dir(tmp_path / "a", 5), 0.0), (track_dir(tmp_path / "b", 5), 2.0),
-                                    speed=10.0)
+    r, (body_a, body_b) = replay_of(
+        (track_dir(tmp_path / "a", 5), 0.0), (track_dir(tmp_path / "b", 5), 2.0), speed=10.0
+    )
     a, b = r.tracks  # one drone, two segments: 0-0.4 s and 2.0-2.4 s
     a.name = b.name = "uav0"
     r.__post_init__()
@@ -749,8 +791,15 @@ async def test_a_replay_going_back_forgets_what_every_drone_saw(monkeypatch):
 
     def geo(sid, k, media, x):
         pts = [{"tid": 1, "cls": "tank", "grp": "tank", "conf": 0.9, "xyz": [x, 500.0, 5.0], "sigma_m": 1.0}]
-        return GeoMsg(Envelope(sid=sid, wid="w1", frame=k, ts={"capture": time.time(), "media": media},
-                               data={"pts": pts, "map": "tiny"}))
+        return GeoMsg(
+            Envelope(
+                sid=sid,
+                wid="w1",
+                frame=k,
+                ts={"capture": time.time(), "media": media},
+                data={"pts": pts, "map": "tiny"},
+            )
+        )
 
     for k in range(10):  # 40 s into the recording both drones see a tank of their own
         await wm.on_geo(geo("d1", k, 540 + k / 10, 100.0))

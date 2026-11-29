@@ -2,6 +2,7 @@
 detection counts, 30 s prediction error, hidden badge counts, false objects. Matched samples also go to EVAL_DIR/*.csv
 (tools/eval_report.py). Times are the world clock (from world.<wid>.objects): nothing is scored while a replay is
 paused."""
+
 from __future__ import annotations
 
 import asyncio
@@ -95,16 +96,18 @@ class Evaluator:
         t = self.clock.get(wid)
         if not truth or t is None:
             return
-        est = [(k, p["grp"], (p["xyz"][0], p["xyz"][1])) for k, p in enumerate(env.data.get("pts", []))
-               if p.get("xyz") and p["grp"] in TRUTH_GROUP.values()]
+        est = [
+            (k, p["grp"], (p["xyz"][0], p["xyz"][1]))
+            for k, p in enumerate(env.data.get("pts", []))
+            if p.get("xyz") and p["grp"] in TRUTH_GROUP.values()
+        ]
         pairs, _, _ = match(truth, est)
         txy = {tid: xy for tid, _, xy in truth}
         ev = self.ev(wid)
         for tid, k, err in pairs:
             grp, exy = est[k][1], est[k][2]
             ev.add("geo", grp, err, t)
-            self.write(wid, [round(t, 3), "geo", wid, sid, env.frame, grp, tid, k, round(err, 3),
-                             *txy[tid], *exy])
+            self.write(wid, [round(t, 3), "geo", wid, sid, env.frame, grp, tid, k, round(err, 3), *txy[tid], *exy])
 
     async def on_world(self, msg) -> None:
         env, _ = decode(msg)
@@ -158,8 +161,9 @@ class Evaluator:
         out = []
         for tkey, grp, xy in truth:
             oid, err = by_truth.get(tkey, (None, None))
-            out.append({"truth_id": tkey[1], "grp": grp, "xy": xy, "oid": oid,
-                        "err_m": None if err is None else round(err, 2)})
+            out.append(
+                {"truth_id": tkey[1], "grp": grp, "xy": xy, "oid": oid, "err_m": None if err is None else round(err, 2)}
+            )
             ev.detect[grp][1] += 1
             if oid is not None:
                 ev.detect[grp][0] += 1
@@ -176,26 +180,62 @@ class Evaluator:
         for g, n in hidden_badges(list(objs.values()), unseen):
             ev.add("hidden", "all", len(g) - n, t)
             cx, cy = (sum(o["xy"][i] for o in g) / len(g) for i in (0, 1))
-            self.write(wid, [round(t, 3), "hidden", wid, None, None, "all", n, len(g), len(g) - n, None, None,
-                             round(cx, 2), round(cy, 2)])
+            self.write(
+                wid,
+                [
+                    round(t, 3),
+                    "hidden",
+                    wid,
+                    None,
+                    None,
+                    "all",
+                    n,
+                    len(g),
+                    len(g) - n,
+                    None,
+                    None,
+                    round(cx, 2),
+                    round(cy, 2),
+                ],
+            )
         false = [est[i][0] for i in unmatched_e if any(inside(fp, *est[i][2]) for fp in footprints)]
         ev.trim(t)
         summ = ev.summary("world")
         still = ev.summary("still")
-        prediction = {grp: {**s, "still_cep50_m": still[grp]["cep50_m"], "still_cep90_m": still[grp]["cep90_m"]}
-                      for grp, s in ev.summary("pred").items() if s["n"]}
+        prediction = {
+            grp: {**s, "still_cep50_m": still[grp]["cep50_m"], "still_cep90_m": still[grp]["cep90_m"]}
+            for grp, s in ev.summary("pred").items()
+            if s["n"]
+        }
         groups = {}
         for grp in {x["grp"] for x in out} | set(summ):
             mine = [x for x in out if x["grp"] == grp]
-            groups[grp] = {**summ.get(grp, {"n": 0}), "detected": sum(x["oid"] is not None for x in mine),
-                           "in_view": len(mine)}
-        out += [{"truth_id": tid, "grp": grp, "xy": xy, "in_view": False}
-                for tid, (grp, xy) in everywhere.items() if tid not in seen]
+            groups[grp] = {
+                **summ.get(grp, {"n": 0}),
+                "detected": sum(x["oid"] is not None for x in mine),
+                "in_view": len(mine),
+            }
+        out += [
+            {"truth_id": tid, "grp": grp, "xy": xy, "in_view": False}
+            for tid, (grp, xy) in everywhere.items()
+            if tid not in seen
+        ]
         hidden = count_stats([d for _, d in ev.samples["hidden"]["all"]])
-        data = EvalData.model_validate({"window_s": WINDOW_S, "groups": groups, "prediction": prediction,
-                                        "hidden_count": hidden, "truth": out, "false_objects": false})
-        await publish(self.nc, f"eval.{wid}", Envelope(wid=wid, ts={"evaluator": [time.time()] * 2},
-                                                         data=data.model_dump(exclude_none=True)))
+        data = EvalData.model_validate(
+            {
+                "window_s": WINDOW_S,
+                "groups": groups,
+                "prediction": prediction,
+                "hidden_count": hidden,
+                "truth": out,
+                "false_objects": false,
+            }
+        )
+        await publish(
+            self.nc,
+            f"eval.{wid}",
+            Envelope(wid=wid, ts={"evaluator": [time.time()] * 2}, data=data.model_dump(exclude_none=True)),
+        )
 
 
 svc = Evaluator()
@@ -234,8 +274,12 @@ def _ev(wid: str) -> WorldEval:
 @app.get("/worlds/{wid}/eval")
 async def window(wid: str):
     ev = _ev(wid)
-    return {"wid": wid, "window_s": ev.window_s, **{lv: ev.summary(lv) for lv in ("world", "geo", "pred", "still")},
-            "hidden_count": count_stats([d for _, d in ev.samples["hidden"]["all"]])}
+    return {
+        "wid": wid,
+        "window_s": ev.window_s,
+        **{lv: ev.summary(lv) for lv in ("world", "geo", "pred", "still")},
+        "hidden_count": count_stats([d for _, d in ev.samples["hidden"]["all"]]),
+    }
 
 
 @app.get("/worlds/{wid}/eval/report")

@@ -1,6 +1,7 @@
 """gateway: operator sessions, /api/<area>/... proxied to the services (PROXIES), and a WebSocket per session or
 mission (/ws?session=<id>, or ?mission=<name>: every live world of that mission, also ones that start later, and every
 drone in them): JSON text messages, plus binary frames (b"ZPIF" + uint32 header length + header JSON + JPEG)."""
+
 from __future__ import annotations
 
 import asyncio
@@ -36,10 +37,18 @@ URLS = {
 PREVIEW_FPS = env_float("PREVIEW_FPS", 15.0)
 PREVIEW_W = env_int("PREVIEW_W", 960)
 SESSION_IDLE_S = env_float("SESSION_IDLE_S", 30.0)  # a session nobody watches this long is deleted
-PROXIES = {"models": ("detector", "/models"), "detector": ("detector", "/streams"), "routing": ("detector", "/routing"),
-           "missions": ("ingest", "/missions"),
-           "recordings": ("sessions", "/recordings"), "replays": ("sessions", "/replays"), "maps": ("terrain", "/maps"),
-           "worlds": ("world", "/worlds"), "decision": ("decision", "/worlds"), "eval": ("evaluator", "/worlds")}
+PROXIES = {
+    "models": ("detector", "/models"),
+    "detector": ("detector", "/streams"),
+    "routing": ("detector", "/routing"),
+    "missions": ("ingest", "/missions"),
+    "recordings": ("sessions", "/recordings"),
+    "replays": ("sessions", "/replays"),
+    "maps": ("terrain", "/maps"),
+    "worlds": ("world", "/worlds"),
+    "decision": ("decision", "/worlds"),
+    "eval": ("evaluator", "/worlds"),
+}
 
 orch = Orchestrator(URLS)
 state: dict = {"nc": None, "http": None}
@@ -149,8 +158,9 @@ async def proxy(area: str, request: Request, rest: str = ""):
     svc, base = PROXIES[area]
     url = f"{URLS[svc]}{base}" + (f"/{rest}" if rest else "")
     headers = {k: v for k, v in request.headers.items() if k.lower() in ("content-type", "accept")}
-    r = await state["http"].request(request.method, url, params=request.query_params, content=await request.body(),
-                                    headers=headers)
+    r = await state["http"].request(
+        request.method, url, params=request.query_params, content=await request.body(), headers=headers
+    )
     passed = ("content-type", "content-disposition", "x-layer", "x-extent")  # content-disposition: a download's name
     keep = {k: v for k, v in r.headers.items() if k.lower() in passed}
     return Response(r.content, r.status_code, headers=keep)
@@ -204,23 +214,41 @@ async def ws(websocket: WebSocket, session: str | None = None, mission: str = ""
             last_preview[env.sid] = t
             jpeg, w, h = await asyncio.to_thread(_preview, blob, PREVIEW_W)
             tel = env.data.get("tel", {})
-            head = json.dumps({"type": "frame", "sid": env.sid, "drone": tel.get("drone"), "frame": env.frame,
-                               "w": w, "h": h, "src": tel.get("image"), "ts": env.ts}).encode()
+            head = json.dumps(
+                {
+                    "type": "frame",
+                    "sid": env.sid,
+                    "drone": tel.get("drone"),
+                    "frame": env.frame,
+                    "w": w,
+                    "h": h,
+                    "src": tel.get("image"),
+                    "ts": env.ts,
+                }
+            ).encode()
             put(b"ZPIF" + struct.pack(">I", len(head)) + head + jpeg)
             return
         typ = "world." + msg.subject.split(".")[-1] if kind == "world" else kind
         if typ == "detections":
             env.data.pop("tel", None)
-        put(json.dumps({"type": typ, "sid": env.sid, "wid": env.wid, "frame": env.frame, "ts": env.ts,
-                        "data": env.data}, separators=(",", ":")))
+        put(
+            json.dumps(
+                {"type": typ, "sid": env.sid, "wid": env.wid, "frame": env.frame, "ts": env.ts, "data": env.data},
+                separators=(",", ":"),
+            )
+        )
 
     watched: dict[str, list] = {}  # wid -> its subscriptions
 
     async def watch(wid: str) -> None:
         if wid in watched:
             return
-        watched[wid] = [await nc.subscribe(f"world.{wid}.>", cb=on_msg), await nc.subscribe(f"alerts.{wid}", cb=on_msg),
-                        await nc.subscribe(f"clusters.{wid}", cb=on_msg), await nc.subscribe(f"eval.{wid}", cb=on_msg)]
+        watched[wid] = [
+            await nc.subscribe(f"world.{wid}.>", cb=on_msg),
+            await nc.subscribe(f"alerts.{wid}", cb=on_msg),
+            await nc.subscribe(f"clusters.{wid}", cb=on_msg),
+            await nc.subscribe(f"eval.{wid}", cb=on_msg),
+        ]
         try:
             r = await state["http"].get(f"{URLS['world']}/worlds/{wid}/snapshot")
             if r.status_code == 200:
