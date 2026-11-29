@@ -21,18 +21,18 @@ class ReplayClock:
         self.generation = 0  # goes up with every jump (seek, loop)
         self.steps = 0  # frames asked for with step, in total: each track sends the ones it has not sent yet
         self._pos0 = min(max(start_s, 0.0), duration_s)  # position at _t0 ...
-        self._t0 = time.monotonic()  # ... from where it runs at speed while not paused
+        self._t0 = time.perf_counter()  # ... from where it runs at speed while not paused
         self._changed = asyncio.Event()
 
     def position(self) -> float:
         """Returns the position now."""
         if self.paused:
             return self._pos0
-        return min(self._pos0 + (time.monotonic() - self._t0) * self.speed, self.duration_s)
+        return min(self._pos0 + (time.perf_counter() - self._t0) * self.speed, self.duration_s)
 
     def _replan(self) -> None:
         """Restarts the run from the position now (before a change of speed or pause)."""
-        self._pos0, self._t0 = self.position(), time.monotonic()
+        self._pos0, self._t0 = self.position(), time.perf_counter()
 
     def _notify(self) -> None:
         """Wakes every track waiting on the clock."""
@@ -61,7 +61,7 @@ class ReplayClock:
         """Jumps to t; at the end it also plays on from there, like a player."""
         if self.at_end:
             self.paused = self.at_end = False
-        self._pos0, self._t0 = min(max(t, 0.0), self.duration_s), time.monotonic()
+        self._pos0, self._t0 = min(max(t, 0.0), self.duration_s), time.perf_counter()
         self.generation += 1
         self._notify()
 
