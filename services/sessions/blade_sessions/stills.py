@@ -12,7 +12,7 @@ from PIL import Image
 
 from blade_uplink.encoder import TsWriter
 
-from .recording import finalize
+from .recording import IMPORT_SEGMENT, finalize_mission
 
 TRUTH_CLS = {"soldier": "soldier", "tank": "tank", "military_vehicle": "wheeled_vehicle"}
 SID = "stills"
@@ -25,7 +25,7 @@ def tel_from_meta(m: dict, frame: int, sid: str, size: tuple[int, int], map_name
         return None
     laser = m.get("laser_rangefinder") or {}
     rng = laser.get("range") if isinstance(laser, dict) else None
-    return {"frame": frame, "t_game": m.get("t_game"), "sid": sid,
+    return {"frame": frame, "t_game": m.get("t_game"), "drone": sid,
             "camera": {"pos_asl": c["pos_asl"], "x_axis": c["right_axis"], "y_axis": c["up_axis"],
                        "z_axis": c["forward_axis"], "hfov_deg": c["hfov_deg"], "vfov_deg": c["vfov_deg"]},
             "range_m": float(rng) if rng not in (None, -1) else None, "image": {"w": size[0], "h": size[1]},
@@ -46,10 +46,11 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit(f"no meta/*.json in {args.dataset}")
     if args.out.exists():
         raise SystemExit(f"{args.out} exists")
-    args.out.mkdir(parents=True)
+    seg = args.out / IMPORT_SEGMENT
+    seg.mkdir(parents=True)
     writer, size, n, skipped = None, None, 0, 0
     sessions: dict[str, int] = {}
-    truth = open(args.out / "truth.jsonl", "w")
+    truth = open(seg / "truth.jsonl", "w")
     spawned: set[int] = set()
     t0 = time.time()
     for mp in metas:
@@ -63,7 +64,7 @@ def main(argv: list[str] | None = None) -> int:
         im = Image.open(img_path).convert("RGB")
         if size is None:
             size = im.size
-            writer = TsWriter(open(args.out / "stream.ts", "wb"), SID, size[0], size[1], fps=1,
+            writer = TsWriter(open(seg / "stream.ts", "wb"), SID, size[0], size[1], fps=1,
                               bitrate="12M", encoder="auto")
         if im.size != size:
             im = im.resize(size, Image.Resampling.BILINEAR)
@@ -93,8 +94,7 @@ def main(argv: list[str] | None = None) -> int:
     if writer is None:
         raise SystemExit("no usable pictures")
     writer.close()
-    m = finalize(args.out, {"source": "stills", "sid": SID, "pictures": n,
-                            "dataset": str(args.dataset.resolve())})
+    m = finalize_mission(args.out, {"source": "stills", "pictures": n, "dataset": str(args.dataset.resolve())})
     print(f"{args.out}: {n} pictures ({skipped} skipped), {m['bytes'] / 1e6:.1f} MB, {len(spawned)} objects")
     return 0
 

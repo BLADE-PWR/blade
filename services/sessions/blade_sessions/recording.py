@@ -2,8 +2,8 @@
 arrived), index.jsonl ({"o": offset, "n": bytes, "t": receive time} per chunk, which replays pace on), truth.jsonl
 ({"kind", "t", "rec"}) and its manifest.json. A mission recording is one live world: recordings/<id>/manifest.json
 lists its drones, and each drone's segments are in <id>/<drone>/<NNN>/ (a new one each time its uplink connected
-again, since a new connection is a new MPEG-TS stream whose timestamps start over). A recording made of a single
-segment in recordings/<id>/ (an import, or one recorded before mission recordings) is one drone."""
+again, since a new connection is a new MPEG-TS stream whose timestamps start over). An imported stream is a
+recording of one drone with one segment, in <id>/drone/000/."""
 from __future__ import annotations
 
 import json
@@ -17,14 +17,14 @@ import av
 from blade_common import klv
 
 log = logging.getLogger("sessions.recording")
-SCHEMA_V = 1
+IMPORT_SEGMENT = "drone/000"
 
 
 def scan_ts(ts: Path) -> dict:
     """Read a .ts without decoding: frame range, image size, scene, map, mission, drone, fps, duration, and a PTS
     index."""
     info: dict = {"frames": 0, "frame_first": None, "frame_last": None, "image": None, "scene": None,
-                  "map": None, "mission": None, "seed": None, "sid": None}
+                  "map": None, "mission": None, "seed": None, "drone": None}
     index, pts0, pts_last = [], None, None
     with av.open(str(ts)) as c:
         v = next((s for s in c.streams if s.type == "video"), None)
@@ -44,7 +44,7 @@ def scan_ts(ts: Path) -> dict:
                     info["map"] = info["map"] or tel["map"]
                     info["mission"] = info["mission"] or tel.get("mission")  # stills have none
                     info["seed"] = info["seed"] if info["seed"] is not None else tel.get("seed")
-                    info["sid"] = info["sid"] or tel.get("drone") or tel.get("sid")  # the drone's name
+                    info["drone"] = info["drone"] or tel.get("drone")
             elif pkt.stream.index == v.index:
                 info["frames"] += 1
                 pts0 = pkt.pts if pts0 is None else pts0
@@ -112,7 +112,8 @@ def finalize(rec_dir: Path, extra: dict | None = None) -> dict:
         write_index_from_pts(rec_dir, pts_index, ts.stat().st_size)
     m = rec_dir / "manifest.json"
     old = json.loads(m.read_text()) if m.exists() else {}
-    manifest = {"v": SCHEMA_V, "id": rec_dir.name, "source": "import", **old, **(extra or {}), **info,
+    manifest = {"id": rec_dir.name, **old, **(extra or {}), **info,
+                "drone": old.get("drone") or info["drone"],  # e.g. uav1-2 if uav1 was taken
                 "bytes": ts.stat().st_size, "has_truth": (rec_dir / "truth.jsonl").exists(),
                 "finalized": time.time()}
     m.write_text(json.dumps(manifest, indent=2) + "\n")
@@ -151,7 +152,7 @@ def finalize_mission(mission_dir: Path, extra: dict | None = None) -> dict | Non
         dr["segments"].append({"dir": d.relative_to(mission_dir).as_posix(), "start_s": round(first - t0, 3),
                                "duration_s": round(last - first, 3), "frames": m.get("frames", 0)})
     first_m, end = segs[0][2], max(s[4] for s in segs)
-    manifest = {**old, **(extra or {}), "v": SCHEMA_V, "id": mission_dir.name, "recording": False,
+    manifest = {**old, **(extra or {}), "id": mission_dir.name, "recording": False,
                 "map": old.get("map") or first_m.get("map"), "mission": old.get("mission") or first_m.get("mission"),
                 "scene": first_m.get("scene"), "started": t0, "ended": end, "duration_s": round(end - t0, 3),
                 "frames": sum(s[2].get("frames", 0) for s in segs), "bytes": sum(s[2].get("bytes", 0) for s in segs),
@@ -175,13 +176,6 @@ def load_truth(rec_dir: Path) -> list[dict]:
     return _jsonl(p) if p.exists() else []
 
 
-def drones(manifest: dict) -> list[dict]:
-    """The drones of a recording: name, where it starts on the mission's timeline, and its segments (folder relative
-    to the recording, start). A recording of a single segment is one drone starting at 0."""
-    return manifest.get("drones") or [{"name": manifest.get("sid") or manifest.get("id"), "start_s": 0.0,
-                                       "segments": [{"dir": ".", "start_s": 0.0}]}]
-
-
 def list_recordings(root: Path) -> list[dict]:
     out = []
     for d in sorted(root.iterdir() if root.exists() else []):
@@ -190,7 +184,7 @@ def list_recordings(root: Path) -> list[dict]:
             try:
                 rec = json.loads(m.read_text())
                 if not rec.get("broken"):
-                    out.append({**rec, "drones": drones(rec)})
+                    out.append(rec)
             except ValueError:
                 log.warning("%s: unreadable manifest", m)
     return out

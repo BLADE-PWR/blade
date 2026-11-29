@@ -139,7 +139,6 @@ class Source:
     decode_errors: int = 0
     video: str | None = None
     size: tuple[int, int] | None = None
-    service_name: str | None = None
     done: threading.Event = field(default_factory=threading.Event)
 
     def __post_init__(self):
@@ -173,7 +172,6 @@ class Source:
             log.warning("%s: not an MPEG-TS stream (%s)", self.key, e)
             self.done.set()
             return
-        self.service_name = (container.metadata or {}).get("service_name")
         vstreams = [s for s in container.streams if s.type == "video"]
         if not vstreams:
             log.warning("%s: no video stream", self.key)
@@ -221,8 +219,7 @@ class Source:
                      self.key, self.sid, self.frames, self.unpaired, self.decode_errors)
 
     def name(self, tel: dict) -> str:
-        """The drone's name: the uplink's --drone (sid in recordings made before names and ids were split)."""
-        return tel.get("drone") or tel.get("sid") or self.service_name or self.key.replace(":", "-")
+        return tel["drone"]
 
     def _set_sid(self, tel: dict) -> None:
         if self.assign:
@@ -269,5 +266,5 @@ class Source:
                 "mission": self.joined[0] if self.joined else None, "video": self.video,
                 "size": self.size, "frames": self.frames, "fps_avg": round(self.frames / age, 1),
                 "unpaired": self.unpaired, "decode_errors": self.decode_errors,
-                "started": self.started, "last_seen": self.last_seen, "service_name": self.service_name,
+                "started": self.started, "last_seen": self.last_seen,
                 "alive": not self.done.is_set()}

@@ -28,7 +28,7 @@ Each service has its own README with its API.
 
 ## Bus subjects
 
-Every message is one envelope (`v`, `sid`, `frame`, `wid`, `ts`, `data`). Payload schemas are in
+Every message is one envelope (`sid`, `frame`, `wid`, `ts`, `data`). Payload schemas are in
 `contracts/`, generated from `libs/common/blade_common/contracts.py`.
 
 | Subject | From | Payload |

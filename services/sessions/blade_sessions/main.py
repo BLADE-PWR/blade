@@ -18,7 +18,7 @@ from blade_common.service import env_bool, env_float, env_int, env_str, run_app
 from blade_common.util import extract, zip_root
 
 from .recorder import Recorder
-from .recording import drones, finalize, list_recordings
+from .recording import IMPORT_SEGMENT, finalize_mission, list_recordings
 from .replay import Replay, Track, TrackSpec
 
 log = logging.getLogger("sessions")
@@ -71,8 +71,7 @@ async def recordings():
 
 @app.get("/recordings/{rid}")
 async def recording(rid: str):
-    rec = json.loads((_rec_dir(rid) / "manifest.json").read_text())
-    return {**rec, "drones": drones(rec)}
+    return json.loads((_rec_dir(rid) / "manifest.json").read_text())
 
 
 @app.post("/recordings")
@@ -89,8 +88,8 @@ async def upload(file: UploadFile, name: str | None = None):
     d = ROOT / rid
     if d.exists():
         raise HTTPException(409, f"{rid} exists")
-    extract(z, prefix, d)
-    return await asyncio.to_thread(finalize, d, {"id": rid})
+    extract(z, prefix, d / IMPORT_SEGMENT)
+    return await _finalize_import(d)
 
 
 class Register(BaseModel):
@@ -107,8 +106,16 @@ async def register(body: Register):
     d = ROOT / rid
     if d.exists():
         raise HTTPException(409, f"{rid} exists")
-    d.symlink_to(src, target_is_directory=True)
-    return await asyncio.to_thread(finalize, d, {"id": rid})
+    (d / IMPORT_SEGMENT).parent.mkdir(parents=True)
+    (d / IMPORT_SEGMENT).symlink_to(src, target_is_directory=True)
+    return await _finalize_import(d)
+
+
+async def _finalize_import(d: Path) -> dict:
+    manifest = await asyncio.to_thread(finalize_mission, d, {"source": "import"})
+    if manifest is None:
+        raise HTTPException(400, "no playable video in it")
+    return manifest
 
 
 @app.get("/recording/active")
@@ -155,7 +162,7 @@ async def start_replay(req: ReplayReq):
     manifest = json.loads((d / "manifest.json").read_text())
     if manifest.get("recording"):
         raise HTTPException(409, f"{req.recording} is still recording")
-    specs = [TrackSpec(x["name"], d / s["dir"], s["start_s"]) for x in drones(manifest) for s in x["segments"]]
+    specs = [TrackSpec(x["name"], d / s["dir"], s["start_s"]) for x in manifest["drones"] for s in x["segments"]]
     missing = sorted({t.name for t in specs} - req.sids.keys())
     if missing:
         raise HTTPException(400, f"sids: no stream id for {', '.join(missing)}")

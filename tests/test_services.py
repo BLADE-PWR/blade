@@ -90,7 +90,7 @@ def test_recording_scan_builds_index(tmp_path, ts_bytes):
     (tmp_path / "stream.ts").write_bytes(ts_bytes)
     m = finalize(tmp_path)
     assert m["frames"] == 45 and m["frame_first"] == 1000 and m["frame_last"] == 1044
-    assert m["sid"] == "t-uav1" and m["mission"] == "t-mission" and m["image"] == {"w": 640, "h": 360}
+    assert m["drone"] == "t-uav1" and m["mission"] == "t-mission" and m["image"] == {"w": 640, "h": 360}
     idx = load_index(tmp_path)
     assert sum(e["n"] for e in idx) == len(ts_bytes)
     assert idx[-1]["t"] == pytest.approx(44 / 30, abs=0.01)
@@ -175,8 +175,9 @@ def test_stills_import(tmp_path, pkg):
     out = tmp_path / "rec"
     assert import_stills([str(ds), "--out", str(out), "--split", "val", "--map", "tiny"]) == 0
     m = json.loads((out / "manifest.json").read_text())
-    assert m["frames"] == 3 and m["source"] == "stills" and m["image"] == {"w": 640, "h": 360}
-    kinds = [r["kind"] for r in load_truth(out)]
+    assert m["frames"] == 3 and m["source"] == "stills" and m["map"] == "tiny"
+    assert [(d["name"], [s["dir"] for s in d["segments"]]) for d in m["drones"]] == [("stills", ["drone/000"])]
+    kinds = [r["kind"] for r in load_truth(out / "drone" / "000")]
     assert kinds == ["spawn", "gt", "gt", "gt"]
 
 
@@ -329,16 +330,15 @@ async def test_recorder_takes_no_new_recording_while_closing(tmp_path, ts_bytes)
 def test_recover_removes_scraps_and_finalizes_real_streams(tmp_path, ts_bytes):
     from blade_sessions.recorder import Recorder
 
-    big = ts_bytes * (1 + (1 << 20) // len(ts_bytes))  # over the 1 MB scrap limit, still valid TS
-    for name, data in (("scrap", ts_bytes[:4096]), ("crashed", big), ("done", ts_bytes)):
+    for name, data in (("scrap", b"x" * 4096), ("crashed", ts_bytes), ("done", ts_bytes)):
         d = tmp_path / name
-        d.mkdir()
-        (d / "stream.ts").write_bytes(data)
+        (d / "uav1" / "000").mkdir(parents=True)
+        (d / "uav1" / "000" / "stream.ts").write_bytes(data)
         (d / "manifest.json").write_text(json.dumps({"id": name, "recording": name != "done"}))
     assert sorted(Recorder(tmp_path, record_all=True).recover()) == ["crashed", "scrap"]
-    assert not (tmp_path / "scrap").exists()
+    assert not (tmp_path / "scrap").exists()  # nothing playable in it
     m = json.loads((tmp_path / "crashed" / "manifest.json").read_text())
-    assert m["recording"] is False and m["recovered"] and m["frames"] > 0
+    assert m["recording"] is False and m["recovered"] and m["frames"] > 0 and m["drones"][0]["name"] == "t-uav1"
     assert json.loads((tmp_path / "done" / "manifest.json").read_text()) == {"id": "done", "recording": False}
 
 
@@ -591,15 +591,17 @@ async def test_a_recording_still_being_written_cannot_be_replayed(tmp_path, monk
     from blade_sessions import main as sm
 
     d = tmp_path / "open"
-    d.mkdir()
-    (d / "stream.ts").write_bytes(b"x")
-    (d / "index.jsonl").write_text(json.dumps({"o": 0, "n": 1, "t": 100.0}) + "\n")
-    (d / "manifest.json").write_text(json.dumps({"id": "open", "recording": True}))
+    seg = d / "uav1" / "000"
+    seg.mkdir(parents=True)
+    (seg / "stream.ts").write_bytes(b"x")
+    (seg / "index.jsonl").write_text(json.dumps({"o": 0, "n": 1, "t": 100.0}) + "\n")
+    drones = [{"name": "uav1", "start_s": 0.0, "segments": [{"dir": "uav1/000", "start_s": 0.0}]}]
+    (d / "manifest.json").write_text(json.dumps({"id": "open", "recording": True, "drones": drones}))
     monkeypatch.setattr(sm, "ROOT", tmp_path)
     with pytest.raises(HTTPException) as e:
         await sm.start_replay(sm.ReplayReq(recording="open", wid="rw", sids={"open": "rp"}))
     assert e.value.status_code == 409 and "rw" not in sm.replays
-    (d / "manifest.json").write_text(json.dumps({"id": "open", "sid": "uav1", "recording": False}))
+    (d / "manifest.json").write_text(json.dumps({"id": "open", "recording": False, "drones": drones}))
     with pytest.raises(HTTPException) as e:
         await sm.start_replay(sm.ReplayReq(recording="open", wid="rw", sids={"uav9": "rp"}))
     assert e.value.status_code == 400 and "uav1" in e.value.detail  # every drone of it needs a stream id
@@ -682,7 +684,7 @@ async def test_detector_settings_move_to_the_drones_new_id():
 
 async def test_one_world_is_one_recording_with_a_segment_per_connection(tmp_path, ts_bytes):
     from blade_sessions.recorder import Recorder
-    from blade_sessions.recording import drones, list_recordings
+    from blade_sessions.recording import list_recordings
 
     rec = Recorder(tmp_path, record_all=True)
     await rec.on_raw(_Msg("raw.d-1", ts_bytes, 100.0, drone="uav1", src="udp:a:1"))
@@ -695,7 +697,7 @@ async def test_one_world_is_one_recording_with_a_segment_per_connection(tmp_path
     assert rec.missions == {}
     (r,) = list_recordings(tmp_path)
     assert not r["recording"] and r["mission"] == "m1" and r["map"] == "tiny" and r["wid"] == "w-1"
-    by_name = {d["name"]: d for d in drones(r)}
+    by_name = {d["name"]: d for d in r["drones"]}
     assert by_name["uav1"]["start_s"] == 0 and by_name["uav2"]["start_s"] == 40
     assert [x["dir"] for x in by_name["uav1"]["segments"]] == ["uav1/000", "uav1/001"]
     assert [x["start_s"] for x in by_name["uav1"]["segments"]] == [0, 300]

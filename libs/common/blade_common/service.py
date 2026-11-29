@@ -105,7 +105,7 @@ class Diag:
             try:
                 snap = self.snapshot()
                 await nc.publish(f"diag.{self.service}",
-                                 jdump({"v": 1, "ts": {}, "data": snap.model_dump(exclude_none=True)}))
+                                 jdump({"ts": {}, "data": snap.model_dump(exclude_none=True)}))
             except Exception:
                 log.exception("diag publish failed")
 
