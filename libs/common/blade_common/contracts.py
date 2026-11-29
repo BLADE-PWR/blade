@@ -11,8 +11,6 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-CONTRACT_VERSION = 1
-
 Vec2 = tuple[float, float]
 Vec3 = tuple[float, float, float]
 Box = tuple[float, float, float, float]  # x1, y1, x2, y2 in tel.image pixels
@@ -24,7 +22,6 @@ class _Open(BaseModel):
 
 
 class Envelope(BaseModel):
-    v: int = CONTRACT_VERSION
     sid: str | None = None
     frame: int | None = None
     wid: str | None = None

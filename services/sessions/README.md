@@ -21,8 +21,8 @@ uav2/000/
 A drone's bytes go to a new segment when they come from a new connection. The recording is finalized when ingest
 ends the world (`worlds.<wid>` with `ended`: no frame for 10 minutes, or Stop mission); until then it is listed with
 `recording: true` and cannot be replayed. Each segment is replayed in a push of its own, since two MPEG-TS streams
-one after the other would pair frames with the wrong telemetry (ingest pairs them by timestamp). A recording made of
-one segment (an import, or one recorded before mission recordings) is one drone starting at 0.
+one after the other would pair frames with the wrong telemetry (ingest pairs them by timestamp). An imported stream
+(a zip upload, a registered folder or stills) becomes a recording of one drone with one segment, `drone/000/`.
 
 ## Bus
 

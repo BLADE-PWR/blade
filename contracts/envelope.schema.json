@@ -47,11 +47,6 @@
       "title": "Ts",
       "type": "object"
     },
-    "v": {
-      "default": 1,
-      "title": "V",
-      "type": "integer"
-    },
     "wid": {
       "anyOf": [
         {

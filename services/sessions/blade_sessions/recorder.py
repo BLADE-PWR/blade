@@ -9,7 +9,6 @@ import contextlib
 import json
 import logging
 import re
-import shutil
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -17,14 +16,14 @@ from pathlib import Path
 
 from blade_common.bus import decode, kv_read
 
-from .recording import finalize, finalize_mission
+from .recording import finalize_mission
 
 log = logging.getLogger("sessions.recorder")
 
 
 @dataclass
 class Segment:
-    """One connection of one drone, in the single-stream format (recording.py)."""
+    """One connection of one drone: a segment folder of the mission recording (recording.py)."""
     dir: Path
     src: str  # the ingest source key its bytes came from: another one is another MPEG-TS stream
     ts: object
@@ -87,21 +86,8 @@ class Recorder:
             if not meta.get("recording"):
                 continue
             done.append(d.name)
-            if not (d / "stream.ts").exists():  # a mission recording
-                finalize_mission(d, {"recovered": True})
-                log.info("%s: unfinished mission recording: finalized", d.name)
-                continue
-            size = (d / "stream.ts").stat().st_size  # a single-stream recording from before mission recordings
-            if size < 1 << 20:
-                log.info("%s: unfinished, %d bytes: removed", d.name, size)
-                shutil.rmtree(d, ignore_errors=True)
-                continue
-            try:
-                finalize(d, {"recording": False, "recovered": True})
-                log.info("%s: unfinished, %.1f MB: finalized", d.name, size / 1e6)
-            except Exception as e:
-                m.write_text(json.dumps({**meta, "recording": False, "broken": str(e), "bytes": size}, indent=2))
-                log.warning("%s: unfinished and unreadable (%s): marked broken", d.name, e)
+            finalize_mission(d, {"recovered": True})
+            log.info("%s: unfinished recording: finalized", d.name)
         return done
 
     async def close(self) -> None:
@@ -120,9 +106,9 @@ class Recorder:
             rid = _names(rid, wid)
         d = self.root / rid
         d.mkdir(parents=True)
-        (d / "manifest.json").write_text(json.dumps({"v": 1, "id": rid, "wid": wid, "mission": mission,
+        (d / "manifest.json").write_text(json.dumps({"id": rid, "wid": wid, "mission": mission,
                                                      "map": map_name, "source": "live", "started": t,
-                                                     "recording": True}, indent=2))
+                                                     "recording": True, "drones": []}, indent=2))
         m = self.missions[wid] = Mission(rid, wid, d, mission, map_name, t)
         log.info("recording world %s (mission %s, map %s) -> %s", wid, mission, map_name, d)
         return m
@@ -132,7 +118,7 @@ class Recorder:
         n = len(list(drone_dir.glob("[0-9][0-9][0-9]"))) if drone_dir.exists() else 0
         d = drone_dir / f"{n:03d}"
         d.mkdir(parents=True)
-        (d / "manifest.json").write_text(json.dumps({"v": 1, "id": d.name, "drone": name, "sid": name,
+        (d / "manifest.json").write_text(json.dumps({"id": d.name, "drone": name,
                                                      "source": "live", "started": t, "recording": True}))
         seg = Segment(d, src, open(d / "stream.ts", "ab"), open(d / "index.jsonl", "a"), open(d / "truth.jsonl", "a"))
         # spawn records came long before this stream: copy them from the registry
