@@ -2,6 +2,7 @@
 they join the world of their uplink's --mission. Sessions live in memory only: when its last viewer leaves, a
 session's replays are paused (the next viewer, maybe someone else, presses play); one nobody has watched for idle_s
 is deleted with its replays (reap), so a restart starts with none."""
+
 from __future__ import annotations
 
 import json
@@ -20,6 +21,7 @@ log = logging.getLogger("gateway.sessions")
 
 class ReplaySpec(BaseModel):
     """One mission recording, played into its own world: every drone of it under a stream id of its own."""
+
     recording: str
     wid: str  # new for every replay, so it never mixes with the live mission or another replay
     sids: dict[str, str]  # drone name in the recording -> stream id; new for every replay too
@@ -63,8 +65,9 @@ class Orchestrator:
         self.sessions[s.id] = s
         return s
 
-    async def _call(self, client: httpx.AsyncClient, s: Session, method: str, svc: str, path: str,
-                    ok404: bool = False, **kw):
+    async def _call(
+        self, client: httpx.AsyncClient, s: Session, method: str, svc: str, path: str, ok404: bool = False, **kw
+    ):
         try:
             r = await client.request(method, f"{self.urls[svc]}{path}", **kw)
             if r.status_code >= 400 and not (ok404 and r.status_code == 404):
@@ -118,9 +121,21 @@ class Orchestrator:
         async with httpx.AsyncClient(timeout=10) as c:
             for r in s.replays:
                 await self._call(c, s, "DELETE", "sessions", f"/replays/{r.wid}", ok404=True)
-                await self._call(c, s, "POST", "sessions", "/replays", json={
-                    "recording": r.recording, "wid": r.wid, "sids": r.sids, "speed": r.speed, "loop": r.loop,
-                    "offset_s": r.offset_s})
+                await self._call(
+                    c,
+                    s,
+                    "POST",
+                    "sessions",
+                    "/replays",
+                    json={
+                        "recording": r.recording,
+                        "wid": r.wid,
+                        "sids": r.sids,
+                        "speed": r.speed,
+                        "loop": r.loop,
+                        "offset_s": r.offset_s,
+                    },
+                )
         s.state, s.started = "running", time.time()
         return s
 

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Tables from the evaluator's CSVs (state/eval/eval_<wid>_<start>.csv)."""
+
 from __future__ import annotations
 
 import argparse
@@ -43,10 +44,12 @@ def main() -> int:
         s = count_stats(hidden)
         print("\n| hidden badges | n | exact | within 1 | mean (badge - true) |\n|---|---|---|---|---|")
         print(f"| all | {s['n']} | {s['exact']:.0%} | {s['within_1']:.0%} | {s['mean_diff']:+.2f} |")
-    print(f"\n{len(files)} file(s). geo = every georef point against truth in the same frame; "
-          "world = world objects after fusion; pred = 30 s predictions against the unit 30 s later; "
-          "still = the place last seen against the same (no prediction); hidden badges = the count of each "
-          "\"~N hidden\" badge against the true units not seen now within 30 m of its objects.")
+    print(
+        f"\n{len(files)} file(s). geo = every georef point against truth in the same frame; "
+        "world = world objects after fusion; pred = 30 s predictions against the unit 30 s later; "
+        "still = the place last seen against the same (no prediction); hidden badges = the count of each "
+        '"~N hidden" badge against the true units not seen now within 30 m of its objects.'
+    )
     return 0
 
 

@@ -11,8 +11,9 @@ TEL = look_at_tel(FLAT, (0.0, 0.0), 0, w=1280, h=720, hfov=34.0, dist_m=300.0, a
 
 
 def pkg(min_px=None, max_px=None, imgsz=1280, scale=True):
-    return types.SimpleNamespace(scale={"object_m": 1.8, "min_px": min_px, "max_px": max_px} if scale else {},
-                                 imgsz_max=imgsz)
+    return types.SimpleNamespace(
+        scale={"object_m": 1.8, "min_px": min_px, "max_px": max_px} if scale else {}, imgsz_max=imgsz
+    )
 
 
 def tel_at(px: float) -> dict:
@@ -114,9 +115,15 @@ def test_the_px_of_a_model_follows_its_input_size():
     assert c.model == "big@1" and c.px == pytest.approx(21)
 
 
-@pytest.mark.parametrize("bad", [{"models": [{"model": "a", "min_px": -1}]},
-                                 {"models": [{"model": "a"}, {"model": "a"}]},
-                                 {"models": [], "margin": 1.0}, {"models": [], "hold_s": -1}])
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"models": [{"model": "a", "min_px": -1}]},
+        {"models": [{"model": "a"}, {"model": "a"}]},
+        {"models": [], "margin": 1.0},
+        {"models": [], "hold_s": -1},
+    ],
+)
 def test_a_bad_routing_is_refused(bad):
     with pytest.raises(ValueError):
         Routing.model_validate(bad)
@@ -147,8 +154,7 @@ def _env(px, sid="s1"):
 
 
 async def test_auto_stream_gets_empty_detections_where_no_model_covers_the_scale(monkeypatch):
-    det = _stream(monkeypatch, {"near@1": pkg(min_px=14)},
-                  {"models": [{"model": "near@1"}], "hold_s": 0.0})
+    det = _stream(monkeypatch, {"near@1": pkg(min_px=14)}, {"models": [{"model": "near@1"}], "hold_s": 0.0})
     assert det.svc.model_for("s1") == "auto"
     assert det.svc.resolve("s1", _env(30), 0.0) == "near@1"
     assert det.svc.active_model("s1") == "near@1"
@@ -161,8 +167,7 @@ async def test_auto_stream_gets_empty_detections_where_no_model_covers_the_scale
 
 
 async def test_a_manual_model_is_not_routed(monkeypatch):
-    det = _stream(monkeypatch, {"near@1": pkg(min_px=14), "b@1": pkg()},
-                  {"models": [{"model": "near@1"}]})
+    det = _stream(monkeypatch, {"near@1": pkg(min_px=14), "b@1": pkg()}, {"models": [{"model": "near@1"}]})
     await det.set_model("s1", det.StreamModel(model="b@1"))
     assert det.svc.resolve("s1", _env(1), 0.0) == "b@1"
     await det.set_model("s1", det.StreamModel(model="auto"))

@@ -10,13 +10,16 @@ const DIRECTIONS = ["north", "north-east", "east", "south-east", "south", "south
 const speed = (v: Vec2) => Math.hypot(v[0], v[1]);
 const moving = (v: Vec2 | null | undefined): v is Vec2 => !!v && speed(v) >= MOVING_MPS;
 // x is east and y north, so atan2(x, y) is the bearing: 0 deg north, 90 east
-const direction = (v: Vec2) => DIRECTIONS[Math.round((((Math.atan2(v[0], v[1]) * 180) / Math.PI + 360) % 360) / 45) % 8];
+const direction = (v: Vec2) =>
+  DIRECTIONS[Math.round((((Math.atan2(v[0], v[1]) * 180) / Math.PI + 360) % 360) / 45) % 8];
 const count = (n: number, name: string) => `${n} ${name}${n === 1 ? "" : "s"}`;
 
 function largestGroup(w: WorldView): string {
   const g = w.clusters.reduce<Cluster | null>((a, b) => (!a || b.objects.length > a.objects.length ? b : a), null);
   if (!g) return "No groups.";
-  const what = Object.entries(g.composition).map(([grp, n]) => count(n, nameOf(grp))).join(", ");
+  const what = Object.entries(g.composition)
+    .map(([grp, n]) => count(n, nameOf(grp)))
+    .join(", ");
   const move = moving(g.vel) ? `moving ${direction(g.vel)} at ${(speed(g.vel) * 3.6).toFixed(0)} km/h` : "not moving";
   return `${count(g.objects.length, "object")} (${what}), ${move}.`;
 }
@@ -35,12 +38,14 @@ function mainMovement(w: WorldView): string {
 function recentChanges(w: WorldView, now: number): string {
   const since = now - RECENT_S;
   const objects = [...w.objects.values()];
-  return [
-    count(objects.filter((o) => o.first >= since).length, "new object"),
-    `${objects.filter((o) => o.state === "stale" && o.last >= since).length} lost from view`,
-    count([...w.events.values()].filter((e) => e.t >= since).length, "event"),
-    count([...w.alerts.values()].filter((a) => a.t >= since).length, "new alert"),
-  ].join(", ") + ".";
+  return (
+    [
+      count(objects.filter((o) => o.first >= since).length, "new object"),
+      `${objects.filter((o) => o.state === "stale" && o.last >= since).length} lost from view`,
+      count([...w.events.values()].filter((e) => e.t >= since).length, "event"),
+      count([...w.alerts.values()].filter((a) => a.t >= since).length, "new alert"),
+    ].join(", ") + "."
+  );
 }
 
 export function Summary({ world, now }: { world: WorldView; now: number }) {

@@ -1,4 +1,5 @@
 """Frame-number bar: white, black, then nbits squares (LSB first, white = 1)."""
+
 from __future__ import annotations
 
 from typing import NamedTuple
@@ -26,7 +27,7 @@ def decode(img: np.ndarray, bar: Bar) -> int | None:
     x, y, s, nb = bar
     if img.shape[0] < y + s or img.shape[1] < x + bar.width:
         return None
-    px = img[y + s // 2, x + s // 2:x + bar.width:s]
+    px = img[y + s // 2, x + s // 2 : x + bar.width : s]
     lv = px.max(axis=-1) if px.ndim == 2 else px
     bits = lv >= 128
     if not bits[0] or bits[1]:
@@ -38,5 +39,5 @@ def strip(img: np.ndarray, bar: Bar, margin: int = 2, inplace: bool = False) -> 
     """Black out the bar (plus a margin)."""
     out = img if inplace else img.copy()
     x0, y0 = max(bar.x - margin, 0), max(bar.y - margin, 0)
-    out[y0:bar.y + bar.size + margin, x0:bar.x + bar.width + margin] = 0
+    out[y0 : bar.y + bar.size + margin, x0 : bar.x + bar.width + margin] = 0
     return out

@@ -2,6 +2,7 @@
 """How well the world model keeps one object per real object, scored against sim truth. `capture` saves
 geo.<sid> and truth.<sid> of a replay; `score` runs them through fusion.World offline, with fusion.py
 constants overridden by --set (e.g. --set GAP_S=3). "per true" 1.0 means every real object kept one ID."""
+
 from __future__ import annotations
 
 import argparse
@@ -30,8 +31,18 @@ def capture(args) -> int:
 
         async def on(msg):
             env, _ = decode(msg)
-            out.write(json.dumps({"subj": msg.subject.split(".")[0], "sid": env.sid, "frame": env.frame,
-                                  "ts": env.ts, "data": env.data}) + "\n")
+            out.write(
+                json.dumps(
+                    {
+                        "subj": msg.subject.split(".")[0],
+                        "sid": env.sid,
+                        "frame": env.frame,
+                        "ts": env.ts,
+                        "data": env.data,
+                    }
+                )
+                + "\n"
+            )
 
         rec = httpx.get(f"{args.gateway}/api/recordings/{args.recording}", timeout=10)
         rec.raise_for_status()
@@ -39,8 +50,9 @@ def capture(args) -> int:
         for sid in sids.values():
             for s in (f"geo.{sid}", f"truth.{sid}"):
                 await nc.subscribe(s, cb=on)
-        r = httpx.post(f"{args.gateway}/api/replays", timeout=10,
-                       json={"recording": args.recording, "wid": args.wid, "sids": sids})
+        r = httpx.post(
+            f"{args.gateway}/api/replays", timeout=10, json={"recording": args.recording, "wid": args.wid, "sids": sids}
+        )
         r.raise_for_status()
         dur = r.json()["duration_s"]
         print(f"replaying {args.recording} into {args.wid} ({', '.join(sids)}): {dur:.0f} s")
@@ -103,8 +115,11 @@ def score(args) -> int:
             ever[o.oid] = o
             tracks_of[o.oid] |= set(o.tracks)
             g = fusion.assoc(o.grp)
-            pairs += [(math.dist(o.x[:2], tr[1][:2]), o.oid, tr[0], g) for tr in objs
-                      if ("soldier" if tr[4] else "vehicle") == g]
+            pairs += [
+                (math.dist(o.x[:2], tr[1][:2]), o.oid, tr[0], g)
+                for tr in objs
+                if ("soldier" if tr[4] else "vehicle") == g
+            ]
         used_o, used_t = set(), set()
         for d, oid, tid, g in sorted(pairs):
             if d <= MATCH_M[g] and oid not in used_o and tid not in used_t:
@@ -124,8 +139,11 @@ def score(args) -> int:
         oids = [oid for oid, o in ever.items() if fusion.assoc(o.grp) == g and o.n >= MIN_OBS]
         owner = {oid: labels[oid].most_common(1)[0][0] for oid in oids if labels[oid]}
         split = sum(1 for tid in seen_truth[g] if sum(1 for v in owner.values() if v == tid) > 1)
-        wrong = sum(1 for oid in oids if len(labels[oid]) > 1
-                    and labels[oid].most_common(2)[1][1] >= WRONG_SHARE * sum(labels[oid].values()))
+        wrong = sum(
+            1
+            for oid in oids
+            if len(labels[oid]) > 1 and labels[oid].most_common(2)[1][1] >= WRONG_SHARE * sum(labels[oid].values())
+        )
         no_truth = sum(1 for oid in oids if not labels[oid])
         n_true = len(seen_truth[g])
         per = len(oids) / max(n_true, 1)
@@ -139,8 +157,11 @@ def main() -> int:
     c = sub.add_parser("capture")
     c.add_argument("recording")
     c.add_argument("out")
-    c.add_argument("--wid", default=f"score-{int(time.time()) % 100000}",
-                   help="the replay's world id; its drones play as <wid>-0, <wid>-1, ...")
+    c.add_argument(
+        "--wid",
+        default=f"score-{int(time.time()) % 100000}",
+        help="the replay's world id; its drones play as <wid>-0, <wid>-1, ...",
+    )
     c.add_argument("--gateway", default="http://127.0.0.1:8000")
     s = sub.add_parser("score")
     s.add_argument("file")

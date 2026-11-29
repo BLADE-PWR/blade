@@ -1,6 +1,7 @@
 """Detector replicas and which streams each one runs. A tracker belongs to one stream, so streams are
 assigned to replicas (KV "assign", set by the gateway), not load-balanced per frame. An unassigned
 stream goes to the replica rendezvous hashing picks; without JetStream a replica runs everything."""
+
 from __future__ import annotations
 
 import asyncio
@@ -99,8 +100,12 @@ class Cluster:
             log.exception("bad auto routing in KV: keeping the previous one")
             return
         if new != self.routing:
-            log.info("auto routing: %s", f"set in the UI, replaces AUTO_MODELS until DELETE /routing: "
-                     f"{new.model_dump(exclude_none=True)}" if new else "AUTO_MODELS")
+            log.info(
+                "auto routing: %s",
+                f"set in the UI, replaces AUTO_MODELS until DELETE /routing: {new.model_dump(exclude_none=True)}"
+                if new
+                else "AUTO_MODELS",
+            )
             self.routing = new
 
     async def run(self, status) -> None:
@@ -108,8 +113,9 @@ class Cluster:
         while True:
             if self.kv_det is not None:
                 try:
-                    await self.kv_det.put(self.me, json.dumps({"instance": self.me, "t": time.time(),
-                                                               **status()}).encode())
+                    await self.kv_det.put(
+                        self.me, json.dumps({"instance": self.me, "t": time.time(), **status()}).encode()
+                    )
                     t = time.time()
                     dets = await kv_read(self.kv_det)
                     self.peers = {k: v for k, v in dets.items() if t - v.get("t", 0) < 3 * HEARTBEAT_S}

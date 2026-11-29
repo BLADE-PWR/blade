@@ -6,14 +6,26 @@ from blade_evaluator.evaluate import StreamTruth, WorldEval, cep, count_stats, h
 
 
 def obj(oid, grp, x, y, n=50, sigma=2.0, state="active", last=100.0, vel=(0.0, 0.0)):
-    return {"oid": oid, "grp": grp, "xy": [x, y], "n_obs": n, "sigma_m": sigma, "state": state, "last": last,
-            "vel": list(vel)}
+    return {
+        "oid": oid,
+        "grp": grp,
+        "xy": [x, y],
+        "n_obs": n,
+        "sigma_m": sigma,
+        "state": state,
+        "last": last,
+        "vel": list(vel),
+    }
 
 
 def test_match_is_greedy_within_gate_and_group():
     truth = [(1, "soldier", (0, 0)), (2, "soldier", (5, 0)), (3, "tank", (100, 100))]
-    est = [("a", "soldier", (4.5, 0.2)), ("b", "soldier", (0.3, 0)), ("c", "soldier", (100, 100)),
-           ("d", "tank", (130, 100))]
+    est = [
+        ("a", "soldier", (4.5, 0.2)),
+        ("b", "soldier", (0.3, 0)),
+        ("c", "soldier", (100, 100)),
+        ("d", "tank", (130, 100)),
+    ]
     pairs, lost_t, extra_e = match(truth, est)
     assert sorted((t, e) for t, e, _ in pairs) == [(1, "b"), (2, "a")]
     assert lost_t == {2} and extra_e == {2, 3}  # truth index 2 (tank) unmatched: 30 m > gate
@@ -24,8 +36,16 @@ def test_truth_in_view_and_cep():
     st.spawn({"id": 1, "cls": "soldier"})
     st.spawn({"id": 2, "cls": "wheeled_vehicle"})
     st.spawn({"id": 3, "cls": "civilian_car"})
-    st.gt({"frame": 10, "objs": [[1, [5, 5, 0], 0, [0, 0, 0], "STAND"], [2, [50, 50, 0], 0, [0, 0, 0], ""],
-                                 [3, [6, 6, 0], 0, [0, 0, 0], ""]]})
+    st.gt(
+        {
+            "frame": 10,
+            "objs": [
+                [1, [5, 5, 0], 0, [0, 0, 0], "STAND"],
+                [2, [50, 50, 0], 0, [0, 0, 0], ""],
+                [3, [6, 6, 0], 0, [0, 0, 0], ""],
+            ],
+        }
+    )
     st.footprint = [[0, 0], [20, 0], [20, 20], [0, 20]]
     assert st.in_view(12) == [(1, "soldier", (5.0, 5.0))]
     assert st.in_view(9) == []  # no truth at or before frame 9
@@ -56,10 +76,13 @@ def test_30s_prediction_is_checked_against_the_unit_when_due():
 
 
 def test_hidden_badges_are_counted_against_the_units_there():
-    objs = [obj("a", "soldier", 0, 0, state="stale"), obj("b", "soldier", 20, 0, state="stale"),
-            obj("c", "soldier", 45, 0, state="stale"),  # linked through b, like the map's badge
-            obj("d", "soldier", 500, 0, state="stale"),  # alone: no badge
-            obj("e", "soldier", 520, 0, state="stale")]  # out of view, not hidden: no badge
+    objs = [
+        obj("a", "soldier", 0, 0, state="stale"),
+        obj("b", "soldier", 20, 0, state="stale"),
+        obj("c", "soldier", 45, 0, state="stale"),  # linked through b, like the map's badge
+        obj("d", "soldier", 500, 0, state="stale"),  # alone: no badge
+        obj("e", "soldier", 520, 0, state="stale"),
+    ]  # out of view, not hidden: no badge
     for o in objs[:4]:
         o["hidden"] = True
     truth = [(1, 1), (21, 2), (60, 0), (300, 0)]  # 3 units near the badge, one far away
@@ -70,8 +93,15 @@ def test_hidden_badges_are_counted_against_the_units_there():
 
 def test_vehicle_group_raises_and_clears():
     e = Engine("w")
-    e.ws.objects = {o["oid"]: o for o in [obj("v1", "tank", 0, 0), obj("v2", "tank", 150, 0),
-                                          obj("v3", "military_vehicle", 300, 0), obj("s1", "soldier", 10, 10)]}
+    e.ws.objects = {
+        o["oid"]: o
+        for o in [
+            obj("v1", "tank", 0, 0),
+            obj("v2", "tank", 150, 0),
+            obj("v3", "military_vehicle", 300, 0),
+            obj("s1", "soldier", 10, 10),
+        ]
+    }
     (a,) = [x for x in e.step(100.0) if x.rule == "vehicle_group"]
     assert a.objects == ["v1", "v2", "v3"] and a.state == "active"
     assert not [x for x in e.step(101.0) if x.rule == "vehicle_group"]  # still active: nothing new
@@ -84,8 +114,10 @@ def test_vehicle_group_raises_and_clears():
 def test_lost_contact_zone_and_resolution_rules():
     e = Engine("w")
     e.rules["zone"]["zones"] = [{"name": "bridge", "polygon": [[100, -10], [120, -10], [120, 10], [100, 10]]}]
-    e.ws.objects = {"t1": obj("t1", "tank", 0, 0, vel=(4.0, 0.0), last=200.0),
-                    "s1": obj("s1", "soldier", 110, 0, last=200.0)}
+    e.ws.objects = {
+        "t1": obj("t1", "tank", 0, 0, vel=(4.0, 0.0), last=200.0),
+        "s1": obj("s1", "soldier", 110, 0, last=200.0),
+    }
     e.ws.gone = {"t9": obj("t9", "tank", 500, 500, last=100.0)}
     e.ws.cameras = {"uav1": {"gsd_m": 0.09, "centre": [0, 0, 0], "t": 200.0}}
     rules = {(a.rule, tuple(a.objects)) for a in e.step(200.0)}
@@ -107,8 +139,15 @@ def test_group_alert_survives_membership_change():
 
 def test_clusters_group_every_class_and_describe_them():
     g = Grouper(Params(radius_m=100.0, min_count=2, max_age_s=60.0))
-    objs = {o["oid"]: o for o in [obj("t1", "tank", 0, 0, vel=(4.0, 0.0)), obj("s1", "soldier", 80, 0, vel=(0.0, 2.0)),
-                                  obj("s2", "soldier", 160, 0), obj("far", "soldier", 900, 900)]}
+    objs = {
+        o["oid"]: o
+        for o in [
+            obj("t1", "tank", 0, 0, vel=(4.0, 0.0)),
+            obj("s1", "soldier", 80, 0, vel=(0.0, 2.0)),
+            obj("s2", "soldier", 160, 0),
+            obj("far", "soldier", 900, 900),
+        ]
+    }
     (c,) = g.update(objs, 100.0)  # t1 - s1 - s2 are linked through s1; the far one is alone
     assert c["objects"] == ["s1", "s2", "t1"] and c["composition"] == {"tank": 1, "soldier": 2}
     assert c["centre"] == (80.0, 0.0) and c["vel"] == (1.33, 0.67)  # mean of three, the third stands still
@@ -169,12 +208,15 @@ async def test_clusters_are_published_and_cleared_when_the_last_goes(monkeypatch
 def test_group_motion_alerts_on_a_turn_and_on_speeding_up():
     e = Engine("w")
     for t in range(0, 12):  # three tanks go east at 3 m/s
-        e.ws.objects = {f"t{i}": obj(f"t{i}", "tank", 3.0 * t, 20.0 * i, vel=(3.0, 0.0), last=float(t))
-                        for i in range(3)}
+        e.ws.objects = {
+            f"t{i}": obj(f"t{i}", "tank", 3.0 * t, 20.0 * i, vel=(3.0, 0.0), last=float(t)) for i in range(3)
+        }
         assert not [x for x in e.step(float(t)) if x.rule == "group_motion"]
     for t in range(12, 24):  # then north at 9 m/s: a turn of 90 degrees and three times the speed
-        e.ws.objects = {f"t{i}": obj(f"t{i}", "tank", 36.0, 20.0 * i + 9.0 * (t - 12), vel=(0.0, 9.0), last=float(t))
-                        for i in range(3)}
+        e.ws.objects = {
+            f"t{i}": obj(f"t{i}", "tank", 36.0, 20.0 * i + 9.0 * (t - 12), vel=(0.0, 9.0), last=float(t))
+            for i in range(3)
+        }
         e.step(float(t))
     rules = {a.title for a in e.active.values() if a.rule == "group_motion"}
     assert rules == {"Group of 3 changed direction", "Group of 3 speeds up"}
@@ -190,15 +232,18 @@ def test_a_speed_up_after_a_turn_is_its_own_alert():
     titles = {a.title: a.explanation for a in e.active.values() if a.rule == "group_motion"}
     assert list(titles) == ["Group of 3 speeds up"]
     assert "km/h" in titles["Group of 3 speeds up"]
-    assert any(a.title == "Group of 3 changed direction" and a.explanation.startswith("The group's heading changed")
-               for a in e.history)  # the turn was raised on its own, 12 s earlier
+    assert any(
+        a.title == "Group of 3 changed direction" and a.explanation.startswith("The group's heading changed")
+        for a in e.history
+    )  # the turn was raised on its own, 12 s earlier
 
 
 def test_group_moving_steadily_raises_no_motion_alert():
     e = Engine("w")
     for t in range(0, 30):
-        e.ws.objects = {f"t{i}": obj(f"t{i}", "tank", 5.0 * t, 20.0 * i, vel=(5.0, 0.0), last=float(t))
-                        for i in range(3)}
+        e.ws.objects = {
+            f"t{i}": obj(f"t{i}", "tank", 5.0 * t, 20.0 * i, vel=(5.0, 0.0), last=float(t)) for i in range(3)
+        }
         e.step(float(t))
     assert not [a for a in e.active.values() if a.rule == "group_motion"]
 
@@ -208,8 +253,9 @@ def test_group_motion_ignores_members_joining_and_leaving():
     for t in range(0, 30):  # two tanks at 8 m/s; two standing soldiers are with them from 12 s to 24 s
         objs = [obj(f"t{i}", "tank", 8.0 * t, 20.0 * i, vel=(8.0, 0.0), last=float(t)) for i in range(2)]
         if 12 <= t < 24:
-            objs += [obj(f"s{i}", "soldier", 8.0 * t, 40.0 + 20.0 * i, vel=(0.0, 0.01), last=float(t))
-                     for i in range(2)]
+            objs += [
+                obj(f"s{i}", "soldier", 8.0 * t, 40.0 + 20.0 * i, vel=(0.0, 0.01), last=float(t)) for i in range(2)
+            ]
         e.ws.objects = {o["oid"]: o for o in objs}
         e.step(float(t))
     assert not [a for a in e.active.values() if a.rule == "group_motion"]
@@ -275,8 +321,7 @@ class InfoMsg:
 
 
 async def test_rules_belong_to_the_mission_on_every_map_and_after_it_ends(monkeypatch):
-    for name, value in (("engines", {}), ("missions", {}), ("rules_by_mission", {}), ("ended", set()),
-                        ("sid_wid", {})):
+    for name, value in (("engines", {}), ("missions", {}), ("rules_by_mission", {}), ("ended", set()), ("sid_wid", {})):
         monkeypatch.setattr(dm, name, value)
     await dm.on_world_info(InfoMsg(wid="w-altis"))
     await dm.on_world_info(InfoMsg(wid="w-stratis", map="stratis"))
@@ -297,8 +342,11 @@ async def test_rules_belong_to_the_mission_on_every_map_and_after_it_ends(monkey
 
 async def test_clusters_drop_forgotten_objects(monkeypatch):
     monkeypatch.setattr(dm, "engines", {})
-    tanks = [obj("t1", "tank", 0, 0, last=200.0), obj("t2", "tank", 50, 0, last=200.0),
-             obj("t3", "tank", 100, 0, last=200.0)]
+    tanks = [
+        obj("t1", "tank", 0, 0, last=200.0),
+        obj("t2", "tank", 50, 0, last=200.0),
+        obj("t3", "tank", 100, 0, last=200.0),
+    ]
     await dm.on_objects(ObjectsMsg("w1", {"objects": tanks, "t": 200.0}))
     e = dm.engines["w1"]
     (a,) = e.grouper.update(e.ws.objects, e.now())

@@ -4,12 +4,7 @@
     "enabled": false
   },
   "files": {
-    "includes": [
-      "src/**",
-      "vite.config.ts",
-      "*.json",
-      "!package-lock.json"
-    ]
+    "includes": ["src/**", "vite.config.ts", "*.json", "!package-lock.json"]
   },
   "formatter": {
     "enabled": true,

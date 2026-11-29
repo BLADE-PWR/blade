@@ -3,6 +3,7 @@ fusion.py; streams of different worlds never merge. Unseen objects stay "stale" 
 its own clock (clock.py): the wall clock live, the recording's time in a replay, published as WorldObjectsData.t.
 A world is on one map for its whole life: ingest gives drones on another map another world. When ingest ends a
 world (worlds.<wid> with ended), it is dropped."""
+
 from __future__ import annotations
 
 import asyncio
@@ -81,8 +82,13 @@ async def on_geo(msg) -> None:
     forgotten += w.take_merged()
     diag.got(env.sid)
     if changed or forgotten:
-        data = WorldObjectsData(objects=[o.model() for o in changed], forgotten=forgotten,
-                                counts=w.smoothed_counts(t), t=clocks[wid].t, map=maps[wid])
+        data = WorldObjectsData(
+            objects=[o.model() for o in changed],
+            forgotten=forgotten,
+            counts=w.smoothed_counts(t),
+            t=clocks[wid].t,
+            map=maps[wid],
+        )
         out = forward(env, data.model_dump(exclude_none=True), "world", t_in)
         await publish(state["nc"], f"world.{wid}.objects", out)
         diag.sent(env.sid, latency_s=now() - env.ts.get("capture", now()))
@@ -96,8 +102,9 @@ async def sweep_once(wall: float) -> None:
         t = clocks[wid].tick(wall)
         changed, expired = w.sweep(t)
         if changed or expired or swept.get(wid) != t:
-            data = WorldObjectsData(objects=[o.model() for o in changed], expired=expired,
-                                    counts=w.smoothed_counts(t), t=t, map=maps[wid])
+            data = WorldObjectsData(
+                objects=[o.model() for o in changed], expired=expired, counts=w.smoothed_counts(t), t=t, map=maps[wid]
+            )
             env = Envelope(wid=wid, ts={"world": [wall, time.time()]}, data=data.model_dump(exclude_none=True))
             await publish(state["nc"], f"world.{wid}.objects", env)
         swept[wid] = t
@@ -131,8 +138,10 @@ async def health():
 
 @app.get("/worlds")
 async def list_worlds():
-    return [{"wid": w.wid, "map": maps.get(w.wid), "objects": len(w.published()), "associations": dict(w.stats)}
-            for w in worlds.values()]
+    return [
+        {"wid": w.wid, "map": maps.get(w.wid), "objects": len(w.published()), "associations": dict(w.stats)}
+        for w in worlds.values()
+    ]
 
 
 @app.get("/worlds/{wid}/snapshot")
@@ -140,8 +149,13 @@ async def snapshot(wid: str):
     w = worlds.get(wid)
     objs = [o.model().model_dump(exclude_none=True) for o in w.published()] if w else []
     events = [{k: v for k, v in e.items() if k != "seen"} for e in w.events.values()] if w else []
-    return {"wid": wid, "t": clocks[wid].t if w else time.time(), "map": maps.get(wid), "objects": objs,
-            "events": events}
+    return {
+        "wid": wid,
+        "t": clocks[wid].t if w else time.time(),
+        "map": maps.get(wid),
+        "objects": objs,
+        "events": events,
+    }
 
 
 @app.get("/worlds/{wid}/export")

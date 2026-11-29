@@ -1,5 +1,6 @@
 """georef: detections.<sid> -> geo.<sid>. Stateless; rays through each box anchor onto the DEM (project.py) of the
 map the drone is on (tel["map"]). Every map package in MAPS_DIR is loaded at startup, keyed by folder name."""
+
 from __future__ import annotations
 
 import asyncio
@@ -36,8 +37,9 @@ async def on_detections(msg) -> None:
     if pkg is None:  # still published (no points), so the world sees the drone
         if name not in missing:
             missing.add(name)
-            log.warning("%s is on map %s, which has no package in %s: its detections are not placed",
-                        env.sid, name, MAPS_DIR)
+            log.warning(
+                "%s is on map %s, which has no package in %s: its detections are not placed", env.sid, name, MAPS_DIR
+            )
         geo = {"camera": data["tel"]["camera"]["pos_asl"], "footprint": [], "pts": []}
     else:
         geo = await asyncio.to_thread(project_frame, pkg.terrain, data["tel"], data["dets"])
@@ -77,8 +79,7 @@ async def project(req: ProjectReq):
     pkg = packages.get(req.tel["map"])
     if pkg is None:
         raise HTTPException(404, f"no map package {req.tel['map']}")
-    dets = list(req.dets) + [{"cls": "point", "grp": "point", "conf": 1.0, "box": [u, v, u, v]}
-                             for u, v in req.pixels]
+    dets = list(req.dets) + [{"cls": "point", "grp": "point", "conf": 1.0, "box": [u, v, u, v]} for u, v in req.pixels]
     return project_frame(pkg.terrain, req.tel, dets)
 
 

@@ -1,5 +1,6 @@
 """H.264 + one KLV telemetry packet per frame (same PTS) in one MPEG-TS stream. No B-frames, an IDR every second.
 The packet holds our JSON tel item and the same telemetry as a MISB ST 0601 UAS Datalink LS (blade_common.misb)."""
+
 from __future__ import annotations
 
 import fractions
@@ -29,12 +30,12 @@ def pick_encoder(name: str) -> str:
 
 
 class TsWriter:
-    def __init__(self, sink, drone: str, width: int, height: int, fps: int = 60,
-                 bitrate: str = "8M", encoder: str = "auto"):
+    def __init__(
+        self, sink, drone: str, width: int, height: int, fps: int = 60, bitrate: str = "8M", encoder: str = "auto"
+    ):
         self.sink = sink
         # write each packet at once, and set the PES length so the receiver need not wait for the next PES
-        self.out = av.open(sink, "w", format="mpegts",
-                           options={"flush_packets": "1", "omit_video_pes_length": "0"})
+        self.out = av.open(sink, "w", format="mpegts", options={"flush_packets": "1", "omit_video_pes_length": "0"})
         self.out.metadata["service_name"] = drone
         self.out.metadata["service_provider"] = "blade"
         codec = pick_encoder(encoder)
@@ -44,11 +45,23 @@ class TsWriter:
         v.codec_context.time_base = TB  # else PTS are rounded to 1/fps and capture jitter collides them
         v.bit_rate = _rate(bitrate)
         if codec == "h264_nvenc":
-            v.options = {"preset": "p1", "tune": "ull", "zerolatency": "1", "bf": "0",
-                         "g": str(fps), "rc": "cbr", "delay": "0"}
+            v.options = {
+                "preset": "p1",
+                "tune": "ull",
+                "zerolatency": "1",
+                "bf": "0",
+                "g": str(fps),
+                "rc": "cbr",
+                "delay": "0",
+            }
         else:
-            v.options = {"preset": "ultrafast", "tune": "zerolatency", "bf": "0", "g": str(fps),
-                         "x264-params": f"keyint={fps}:min-keyint={fps}:scenecut=0"}
+            v.options = {
+                "preset": "ultrafast",
+                "tune": "zerolatency",
+                "bf": "0",
+                "g": str(fps),
+                "x264-params": f"keyint={fps}:min-keyint={fps}:scenecut=0",
+            }
         self.v = v
         self.d = self.out.add_data_stream("klv")
         self.d.time_base = TB

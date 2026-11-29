@@ -1,4 +1,5 @@
 """Pinhole camera from Arma's tel record: pixels x right / y down, axes right / up / forward."""
+
 from __future__ import annotations
 
 import math

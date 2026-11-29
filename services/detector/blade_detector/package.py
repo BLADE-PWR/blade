@@ -1,4 +1,5 @@
 """Model package: models/<name>/{model.onnx, model.yaml, tracker.yaml}, with its own preprocessing."""
+
 from __future__ import annotations
 
 import logging
@@ -47,12 +48,24 @@ class ModelPackage:
                 group_of[i] = grp
         tr = yaml.safe_load((root / "tracker.yaml").read_text()) if (root / "tracker.yaml").exists() else {}
         conf = m.get("conf") or {}
-        return cls(root=root, name=m["name"], version=int(m.get("version", 1)), imgsz=int(m.get("imgsz", 1280)),
-                   classes=classes, group_of=group_of, events=set(m.get("events") or []),
-                   conf_detect=float(conf.get("detect", 0.25)), conf_track=float(conf.get("track", 0.1)),
-                   nms_iou=float(m.get("nms_iou", 0.7)), enhance=bool((m.get("preprocess") or {}).get("enhance")),
-                   tracker_args=types.SimpleNamespace(**tr), max_size_m=dict(m.get("max_size_m") or {}),
-                   auto_imgsz=dict(m.get("auto_imgsz") or {}), scale=dict(m.get("scale") or {}), meta=m)
+        return cls(
+            root=root,
+            name=m["name"],
+            version=int(m.get("version", 1)),
+            imgsz=int(m.get("imgsz", 1280)),
+            classes=classes,
+            group_of=group_of,
+            events=set(m.get("events") or []),
+            conf_detect=float(conf.get("detect", 0.25)),
+            conf_track=float(conf.get("track", 0.1)),
+            nms_iou=float(m.get("nms_iou", 0.7)),
+            enhance=bool((m.get("preprocess") or {}).get("enhance")),
+            tracker_args=types.SimpleNamespace(**tr),
+            max_size_m=dict(m.get("max_size_m") or {}),
+            auto_imgsz=dict(m.get("auto_imgsz") or {}),
+            scale=dict(m.get("scale") or {}),
+            meta=m,
+        )
 
     @property
     def imgsz_max(self) -> int:
@@ -66,24 +79,38 @@ class ModelPackage:
     def session(self):
         if self._session is None:
             import onnxruntime as ort
+
             avail = ort.get_available_providers()
             if "CUDAExecutionProvider" in avail and hasattr(ort, "preload_dlls"):
                 try:
                     ort.preload_dlls()  # CUDA / cuDNN from the nvidia-* wheels
                 except Exception as e:
                     log.warning("preload_dlls: %s", e)
-            prov = [p for p in ("CUDAExecutionProvider", "CoreMLExecutionProvider", "CPUExecutionProvider")
-                    if p in avail and p != "CoreMLExecutionProvider"]  # CoreML: dynamic shapes are slow
+            prov = [
+                p
+                for p in ("CUDAExecutionProvider", "CoreMLExecutionProvider", "CPUExecutionProvider")
+                if p in avail and p != "CoreMLExecutionProvider"
+            ]  # CoreML: dynamic shapes are slow
             self._session = ort.InferenceSession(str(self.root / "model.onnx"), providers=prov)
             log.info("%s on %s", self.id, self._session.get_providers()[0])
         return self._session
 
     def info(self) -> dict:
-        return {"id": self.id, "name": self.name, "version": self.version, "imgsz": self.imgsz,
-                "classes": self.classes, "events": sorted(self.events), "conf": {"detect": self.conf_detect,
-                "track": self.conf_track}, "enhance": self.enhance, "max_size_m": self.max_size_m,
-                "auto_imgsz": self.auto_imgsz, "scale": self.scale, "license": self.meta.get("license"),
-                "loaded": self._session is not None}
+        return {
+            "id": self.id,
+            "name": self.name,
+            "version": self.version,
+            "imgsz": self.imgsz,
+            "classes": self.classes,
+            "events": sorted(self.events),
+            "conf": {"detect": self.conf_detect, "track": self.conf_track},
+            "enhance": self.enhance,
+            "max_size_m": self.max_size_m,
+            "auto_imgsz": self.auto_imgsz,
+            "scale": self.scale,
+            "license": self.meta.get("license"),
+            "loaded": self._session is not None,
+        }
 
 
 def find_packages(models_dir: Path, tried: set[Path] | None = None) -> dict[str, ModelPackage]:
@@ -136,8 +163,9 @@ def nms(b: np.ndarray, s: np.ndarray, thr: float) -> list[int]:
     return keep
 
 
-def detect_batch(pkg: ModelPackage, images_bgr: list[np.ndarray], conf: float, max_det: int = 300,
-                 imgsz: int | None = None):
+def detect_batch(
+    pkg: ModelPackage, images_bgr: list[np.ndarray], conf: float, max_det: int = 300, imgsz: int | None = None
+):
     """BGR images of one size, at model input imgsz (default the package's) -> per image (xyxy (n,4) in image
     pixels, conf (n,), cls (n,))."""
     if not images_bgr:
@@ -150,6 +178,7 @@ def detect_batch(pkg: ModelPackage, images_bgr: list[np.ndarray], conf: float, m
             from PIL import Image
 
             from blade_enhance import enhance
+
             img = np.asarray(enhance(Image.fromarray(img[:, :, ::-1])))[:, :, ::-1]
         x, r, left, top = letterbox(img, size)
         xs.append(x[:, :, ::-1].transpose(2, 0, 1))

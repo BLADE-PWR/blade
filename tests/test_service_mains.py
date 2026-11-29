@@ -1,6 +1,7 @@
 """The services' main modules (bus callbacks, REST, the gateway's WebSocket) without NATS or other services: a fake
 bus delivers messages to the callbacks subscribed to them and keeps what they publish; HTTP to other services goes to
 an httpx MockTransport."""
+
 import asyncio
 import io
 import json
@@ -105,17 +106,28 @@ async def test_evaluator_scores_objects_in_view_and_lists_the_rest(monkeypatch, 
 
     for oid, cls in ((1, "soldier"), (2, "tracked_vehicle"), (3, "soldier")):
         await svc.on_truth(env({"id": oid, "cls": cls}, subject="registry.d-1"))
-    await svc.on_truth(env({"frame": 10, "objs": [[1, [5, 5, 0]], [2, [12, 12, 0]], [3, [500, 500, 0]]]},
-                           subject="truth.d-1"))
+    await svc.on_truth(
+        env({"frame": 10, "objs": [[1, [5, 5, 0]], [2, [12, 12, 0]], [3, [500, 500, 0]]]}, subject="truth.d-1")
+    )
     await svc.on_world(raw("world.w-1.objects", wid="w-1", data={"objects": [], "t": 100.0}))  # geo is timed by it
     # georef: the footprint, and one point 1 m from soldier 1
-    await svc.on_geo(env({"footprint": FOOTPRINT, "pts": [{"grp": "soldier", "xyz": [6, 5, 0]}]},
-                         subject="geo.d-1", frame=10))
-    await svc.on_world(raw("world.w-1.objects", wid="w-1", data={"objects": [
-        {"oid": "o1", "grp": "soldier", "xy": [5, 6], "state": "active"},
-        {"oid": "o2", "grp": "soldier", "xy": [18, 18], "state": "active"},  # in view, no truth near: false
-        {"oid": "o3", "grp": "tank", "xy": [12, 12], "state": "stale"},  # not active: not matched
-        {"oid": "o4", "grp": "soldier", "xy": [100, 100], "state": "active"}]}))
+    await svc.on_geo(
+        env({"footprint": FOOTPRINT, "pts": [{"grp": "soldier", "xyz": [6, 5, 0]}]}, subject="geo.d-1", frame=10)
+    )
+    await svc.on_world(
+        raw(
+            "world.w-1.objects",
+            wid="w-1",
+            data={
+                "objects": [
+                    {"oid": "o1", "grp": "soldier", "xy": [5, 6], "state": "active"},
+                    {"oid": "o2", "grp": "soldier", "xy": [18, 18], "state": "active"},  # in view, no truth near: false
+                    {"oid": "o3", "grp": "tank", "xy": [12, 12], "state": "stale"},  # not active: not matched
+                    {"oid": "o4", "grp": "soldier", "xy": [100, 100], "state": "active"},
+                ]
+            },
+        )
+    )
     await svc.on_world(raw("world.w-1.objects", wid="w-1", data={"objects": [], "expired": ["o4"]}))
     assert "o4" not in svc.objects["w-1"]
 
@@ -177,15 +189,17 @@ async def test_georef_places_detections_and_still_publishes_on_an_unknown_map(mo
     tel = look_at_tel(tiny.terrain, CENTRE, 5)  # aimed at CENTRE: the image centre (320, 180) is on it
     det = {"tid": 1, "cls": "soldier_standing", "grp": "soldier", "conf": 0.9, "box": [315, 170, 325, 180]}
     await nc.subscribe("detections.>", grm.on_detections)
-    await nc.deliver("detections.d-1", Envelope(sid="d-1", wid="w-1", frame=5, ts={"capture": 1.0},
-                                                data={"tel": tel, "dets": [det]}))
+    await nc.deliver(
+        "detections.d-1", Envelope(sid="d-1", wid="w-1", frame=5, ts={"capture": 1.0}, data={"tel": tel, "dets": [det]})
+    )
     subject, geo, _ = nc.published[-1]
     assert subject == "geo.d-1" and geo.frame == 5 and "georef" in geo.ts and geo.data["map"] == "tiny"
     assert np.allclose(geo.data["pts"][0]["xyz"][:2], CENTRE, atol=1.0) and len(geo.data["footprint"]) == 4
 
     for _ in range(2):  # no package for its map: published without points (the world still sees the drone), logged once
-        await nc.deliver("detections.d-2", Envelope(sid="d-2", wid="w-2", data={"tel": {**tel, "map": "nowhere"},
-                                                                                 "dets": [det]}))
+        await nc.deliver(
+            "detections.d-2", Envelope(sid="d-2", wid="w-2", data={"tel": {**tel, "map": "nowhere"}, "dets": [det]})
+        )
     _, geo, _ = nc.published[-1]
     assert geo.data["pts"] == [] and geo.data["footprint"] == [] and grm.missing == {"nowhere"}
 
@@ -197,6 +211,7 @@ async def test_georef_places_detections_and_still_publishes_on_an_unknown_map(mo
 
 
 # ---------------------------------------------------------------- gateway
+
 
 class FakeWebSocket:
     def __init__(self):
@@ -226,6 +241,7 @@ class FakeWebSocket:
 
 def mock_http(routes: dict, seen: list | None = None) -> httpx.MockTransport:
     """path -> JSON reply (or a callable taking the request); any other path: 404."""
+
     def handle(req: httpx.Request) -> httpx.Response:
         if seen is not None:
             seen.append(req)
@@ -233,6 +249,7 @@ def mock_http(routes: dict, seen: list | None = None) -> httpx.MockTransport:
         if reply is None:
             return httpx.Response(404, json={"detail": "not found"})
         return reply(req) if callable(reply) else httpx.Response(200, json=reply)
+
     return httpx.MockTransport(handle)
 
 
@@ -248,9 +265,15 @@ def world_info(wid, mission="m1", ended=False):
 
 async def test_gateway_mission_socket_follows_the_worlds_of_its_mission(monkeypatch):
     nc = FakeNats()
-    http = httpx.AsyncClient(transport=mock_http({
-        "/worlds": [world_info("w-1")],  # ingest: the mission's live worlds now
-        "/worlds/w-1/snapshot": {"objects": []}, "/worlds/w-2/snapshot": {"objects": []}}))
+    http = httpx.AsyncClient(
+        transport=mock_http(
+            {
+                "/worlds": [world_info("w-1")],  # ingest: the mission's live worlds now
+                "/worlds/w-1/snapshot": {"objects": []},
+                "/worlds/w-2/snapshot": {"objects": []},
+            }
+        )
+    )
     monkeypatch.setattr(gm, "state", {"nc": nc, "http": http})
     sock = FakeWebSocket()
     task = asyncio.create_task(gm.ws(sock, mission="m1"))
@@ -263,14 +286,15 @@ async def test_gateway_mission_socket_follows_the_worlds_of_its_mission(monkeypa
     assert [m["sid"] for m in sock.of("detections")] == ["d-1"] and "tel" not in sock.of("detections")[0]["data"]
 
     for _ in range(2):  # the second comes too soon after the first: no preview for it
-        await nc.deliver("frames.d-1", Envelope(sid="d-1", wid="w-1", frame=3, data={"tel": {"drone": "uav1"}}),
-                         jpeg(1920, 1080))
+        await nc.deliver(
+            "frames.d-1", Envelope(sid="d-1", wid="w-1", frame=3, data={"tel": {"drone": "uav1"}}), jpeg(1920, 1080)
+        )
     await until(lambda: any(isinstance(m, bytes) for m in sock.sent))
     await asyncio.sleep(0.05)
     frames = [m for m in sock.sent if isinstance(m, bytes)]
     assert len(frames) == 1 and frames[0][:4] == b"ZPIF"
     n = struct.unpack(">I", frames[0][4:8])[0]
-    head = json.loads(frames[0][8:8 + n])
+    head = json.loads(frames[0][8 : 8 + n])
     assert head["drone"] == "uav1" and head["w"] == gm.PREVIEW_W and head["h"] == 540
 
     await nc.deliver("worlds.w-2", Envelope(wid="w-2", data=world_info("w-2")))  # the mission on another map
@@ -332,8 +356,9 @@ def test_gateway_rest_sessions_replay_control_and_proxy(monkeypatch):
         "/replays": {"wid": "rw-1"},
         "/streams": [{"sid": "d-1"}],
         "/recordings": [{"id": "rec"}],
-        "/maps/tiny/tile": lambda req: httpx.Response(200, content=b"png", headers={"x-layer": "sat",
-                                                                                      "x-secret": "no"}),
+        "/maps/tiny/tile": lambda req: httpx.Response(
+            200, content=b"png", headers={"x-layer": "sat", "x-secret": "no"}
+        ),
     }
     transport = mock_http(routes, seen)
     monkeypatch.setattr(gm, "state", {"nc": None, "http": httpx.AsyncClient(transport=transport)})
@@ -343,8 +368,9 @@ def test_gateway_rest_sessions_replay_control_and_proxy(monkeypatch):
     api = TestClient(gm.app)  # no lifespan: no NATS
 
     assert api.get("/health").json()["nats"] is False
-    s = api.post("/sessions", json={"name": "r", "replays": [{"recording": "rec", "wid": "rw-1",
-                                                              "sids": {"uav1": "rp-1"}}]}).json()
+    s = api.post(
+        "/sessions", json={"name": "r", "replays": [{"recording": "rec", "wid": "rw-1", "sids": {"uav1": "rp-1"}}]}
+    ).json()
     assert [x["id"] for x in api.get("/sessions").json()] == [s["id"]]
     assert api.get(f"/sessions/{s['id']}").json()["name"] == "r"
     assert api.get("/sessions/nope").status_code == 404

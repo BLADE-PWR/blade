@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Runs every check of the repo and prints which passed: lint, formatting, types, tests and the frontend build.
 The committed JSON schemas are checked by the tests (test_committed_schemas_match_models)."""
+
 from __future__ import annotations
 
 import shutil

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Watch the bus: message rate, size and the newest envelope per subject.
-    uv run python tools/busmon.py "frames.>" "geo.>" --seconds 10 --json"""
+uv run python tools/busmon.py "frames.>" "geo.>" --seconds 10 --json"""
+
 from __future__ import annotations
 
 import argparse
@@ -43,8 +44,16 @@ async def run(subjects: list[str], seconds: float, as_json: bool) -> None:
     finally:
         dt = time.time() - t0
         if as_json:
-            print(json.dumps({k: {"rate": round(v["n"] / dt, 2), "n": v["n"], "last": v["last"]}
-                              for k, v in sorted(stats.items())}, indent=1, default=str))
+            print(
+                json.dumps(
+                    {
+                        k: {"rate": round(v["n"] / dt, 2), "n": v["n"], "last": v["last"]}
+                        for k, v in sorted(stats.items())
+                    },
+                    indent=1,
+                    default=str,
+                )
+            )
         await nc.close()
 
 

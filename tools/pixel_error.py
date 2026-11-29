@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Detector anchor error in pixels, against sim truth projected into the image.
-    uv run python tools/pixel_error.py recordings/<id> [--step 10]"""
+uv run python tools/pixel_error.py recordings/<id> [--step 10]"""
+
 from __future__ import annotations
 
 import argparse
@@ -48,14 +49,18 @@ def main() -> None:
                 k = gt_frames[max(np.searchsorted(gt_frames, tel["frame"], "right") - 1, 0)]
                 measure(pkg, frame.to_ndarray(format="bgr24"), tel, gt[k], err)
 
-    print(f"{'class':18s} {'n':>5s} {'median px':>10s} {'p90 px':>8s} {'bias dx,dy':>12s} "
-          f"{'box h px':>9s} {'err / box h':>12s}")
+    print(
+        f"{'class':18s} {'n':>5s} {'median px':>10s} {'p90 px':>8s} {'bias dx,dy':>12s} "
+        f"{'box h px':>9s} {'err / box h':>12s}"
+    )
     for cls, rows in sorted(err.items()):
         a = np.array(rows)
         e = np.hypot(a[:, 0], a[:, 1])
-        print(f"{cls:18s} {len(a):5d} {np.median(e):10.1f} {np.percentile(e, 90):8.1f} "
-              f"{np.median(a[:, 0]):5.1f},{np.median(a[:, 1]):5.1f} {np.median(a[:, 2]):9.1f} "
-              f"{np.median(e / a[:, 2]):12.2f}")
+        print(
+            f"{cls:18s} {len(a):5d} {np.median(e):10.1f} {np.percentile(e, 90):8.1f} "
+            f"{np.median(a[:, 0]):5.1f},{np.median(a[:, 1]):5.1f} {np.median(a[:, 2]):9.1f} "
+            f"{np.median(e / a[:, 2]):12.2f}"
+        )
 
 
 def measure(pkg, img, tel, objs, err) -> None:

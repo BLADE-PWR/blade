@@ -1,4 +1,5 @@
 """One BoT-SORT per stream, fed with ONNX detections (it needs the image for camera-motion compensation)."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -9,8 +10,11 @@ class Dets:
 
     def __init__(self, xyxy: np.ndarray, conf: np.ndarray, cls: np.ndarray):
         self.xyxy, self.conf, self.cls = xyxy, conf, cls.astype(np.float32)
-        self.xywh = (np.c_[(xyxy[:, :2] + xyxy[:, 2:]) / 2, xyxy[:, 2:] - xyxy[:, :2]]
-                     if len(xyxy) else np.zeros((0, 4), np.float32))
+        self.xywh = (
+            np.c_[(xyxy[:, :2] + xyxy[:, 2:]) / 2, xyxy[:, 2:] - xyxy[:, :2]]
+            if len(xyxy)
+            else np.zeros((0, 4), np.float32)
+        )
 
     def __len__(self) -> int:
         return len(self.conf)

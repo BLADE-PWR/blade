@@ -306,7 +306,9 @@ button.danger {
   bottom: 100%;
   padding: 0 4px;
   color: #0d1015;
-  font: 11px/16px ui-monospace, monospace;
+  font:
+    11px / 16px ui-monospace,
+    monospace;
   white-space: nowrap;
 }
 
@@ -628,9 +630,13 @@ button.danger {
   left: 50%;
   transform: translateX(-50%);
   white-space: nowrap;
-  font: 11px ui-monospace, monospace;
+  font:
+    11px ui-monospace,
+    monospace;
   color: #fff;
-  text-shadow: 0 0 3px #000, 0 0 3px #000;
+  text-shadow:
+    0 0 3px #000,
+    0 0 3px #000;
 }
 
 .sym-label.selected {
@@ -680,7 +686,9 @@ button.danger {
   border-radius: 3px;
   background: #0d1015;
   color: #fff;
-  font: 600 11px/16px ui-monospace, monospace;
+  font:
+    600 11px / 16px ui-monospace,
+    monospace;
   white-space: nowrap;
 }
 
@@ -983,7 +991,9 @@ button.danger {
   border-radius: 3px;
   background: #1c232c;
   color: #a3aeba;
-  font: 11px ui-monospace, monospace;
+  font:
+    11px ui-monospace,
+    monospace;
 }
 
 .unseen-badge.hidden span {

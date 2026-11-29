@@ -34,8 +34,15 @@ const SEEK_MATCH_S = 2; // a frame this close to a seek's target ends the wait
 const SEEK_GIVE_UP_S = 15;
 const SEEK_STALE_S = 1; // s after a jump during which messages from before it (still on their way) are dropped
 
-export type Preview = { frame: number | null; url: string; blob: Blob; w: number; h: number; src: [number, number];
-  media: number | null }; // a replay frame's time in its recording, s
+export type Preview = {
+  frame: number | null;
+  url: string;
+  blob: Blob;
+  w: number;
+  h: number;
+  src: [number, number];
+  media: number | null;
+}; // a replay frame's time in its recording, s
 
 export type Drone = {
   sid: string;
@@ -85,8 +92,19 @@ export function emptySituation(): Situation {
   return { session: null, drones: new Map(), worlds: new Map(), diag: new Map(), replicas: new Map() };
 }
 
-const emptyWorld = (wid: string): WorldView => ({ wid, map: null, clock: null, objects: new Map(), events: new Map(),
-  truth: [], eval: null, alerts: new Map(), alertLog: [], clusters: [], info: null });
+const emptyWorld = (wid: string): WorldView => ({
+  wid,
+  map: null,
+  clock: null,
+  objects: new Map(),
+  events: new Map(),
+  truth: [],
+  eval: null,
+  alerts: new Map(),
+  alertLog: [],
+  clusters: [],
+  info: null,
+});
 
 function world(s: Situation, wid: string): WorldView {
   let w = s.worlds.get(wid);
@@ -100,7 +118,18 @@ function world(s: Situation, wid: string): WorldView {
 function drone(s: Situation, sid: string): Drone {
   let d = s.drones.get(sid);
   if (!d) {
-    d = { sid, name: null, wid: null, seekTo: null, previews: [], lastFrameAt: 0, dets: null, geo: null, route: [], stamps: null };
+    d = {
+      sid,
+      name: null,
+      wid: null,
+      seekTo: null,
+      previews: [],
+      lastFrameAt: 0,
+      dets: null,
+      geo: null,
+      route: [],
+      stamps: null,
+    };
     s.drones.set(sid, d);
   }
   return d;
@@ -138,14 +167,16 @@ export function apply(s: Situation, m: Message): void {
       break;
     case "world": {
       const info = m.data as WorldInfo;
-      if (info.ended) { // ended by ingest (no frame for 10 min, or Stop mission): its drones and objects go
+      if (info.ended) {
+        // ended by ingest (no frame for 10 min, or Stop mission): its drones and objects go
         dropWorld(s, info.wid);
         break;
       }
       const w = world(s, info.wid);
       w.info = info;
       w.map = info.map;
-      for (const [sid, name] of Object.entries(info.drones)) { // also drones that send nothing any more
+      for (const [sid, name] of Object.entries(info.drones)) {
+        // also drones that send nothing any more
         const d = drone(s, sid);
         d.name ??= name;
         d.wid = info.wid;
@@ -230,8 +261,15 @@ export function addPreview(s: Situation, f: Frame): void {
   const src = f.header.src;
   const media = typeof f.header.ts.media === "number" ? f.header.ts.media : null;
   if (fromBeforeJump(d, media)) return;
-  d.previews.push({ frame: f.header.frame, url: URL.createObjectURL(f.jpeg), blob: f.jpeg, w: f.header.w,
-    h: f.header.h, src: src ? [src.w, src.h] : [f.header.w, f.header.h], media });
+  d.previews.push({
+    frame: f.header.frame,
+    url: URL.createObjectURL(f.jpeg),
+    blob: f.jpeg,
+    w: f.header.w,
+    h: f.header.h,
+    src: src ? [src.w, src.h] : [f.header.w, f.header.h],
+    media,
+  });
   d.seekTo = null; // not from before a jump: the jump is over
   d.lastFrameAt = Date.now() / 1000;
   while (d.previews.length > PREVIEWS_KEPT) URL.revokeObjectURL(d.previews.shift()!.url);
@@ -261,8 +299,7 @@ export function seek(s: Situation, sids: string[], deltaS: number, playing: Set<
   }
 }
 
-export const seeking = (d: Drone | undefined, now: number) =>
-  !!d?.seekTo?.wait && now - d.seekTo.at < SEEK_GIVE_UP_S;
+export const seeking = (d: Drone | undefined, now: number) => !!d?.seekTo?.wait && now - d.seekTo.at < SEEK_GIVE_UP_S;
 
 /** The drone's world (empty until it is known). */
 export function worldOf(s: Situation, d: Drone | undefined): WorldView {
@@ -331,8 +368,9 @@ export function transmitting(d: Drone, now: number): boolean {
 
 /** Every active alert of every world: an operator sees all of them, whichever map is shown. */
 export function allAlerts(s: Situation): ShownAlert[] {
-  return [...s.worlds.values()].flatMap((w) => [...w.alerts.values()].map((a) => ({ ...a, wid: w.wid,
-    key: `${w.wid} ${a.aid}` })));
+  return [...s.worlds.values()].flatMap((w) =>
+    [...w.alerts.values()].map((a) => ({ ...a, wid: w.wid, key: `${w.wid} ${a.aid}` })),
+  );
 }
 
 export function latencyS(d: Drone): number | null {

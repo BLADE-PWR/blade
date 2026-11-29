@@ -15,5 +15,6 @@ export const recordingName = (r: Recording) =>
   `${r.scene ?? r.id}, ${day(r.started)} ` +
   `${new Date(r.started * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}, ` +
   (r.duration_s == null ? "still recording" : `${r.duration_s.toFixed(0)} s`) +
-  (r.mission ? `, mission ${r.mission}` : "") + (r.map ? ` on ${r.map}` : "") +
+  (r.mission ? `, mission ${r.mission}` : "") +
+  (r.map ? ` on ${r.map}` : "") +
   (r.drones.length === 1 ? `, drone ${r.drones[0].name}` : `, drones ${r.drones.map((d) => d.name).join(", ")}`);

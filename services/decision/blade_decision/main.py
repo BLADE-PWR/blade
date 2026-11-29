@@ -2,6 +2,7 @@
 an alert appears and when it clears, and clusters.<wid> (clusters.py), published every second.
 Rules run on the world's clock (WorldObjectsData.t), so a paused replay raises
 no lost contact; a world that sends no clock runs on the wall clock."""
+
 from __future__ import annotations
 
 import asyncio
@@ -26,9 +27,11 @@ log = logging.getLogger("decision")
 PERIOD_S = env_float("PERIOD_S", 1.0)
 CLEAR_AFTER_S = env_float("CLEAR_AFTER_S", 5.0)
 GONE_KEEP_S = env_float("GONE_KEEP_S", 600.0)
-CLUSTER_PARAMS = Params(env_float("CLUSTER_RADIUS_M", Params.radius_m),
-                        int(env_float("CLUSTER_MIN_COUNT", Params.min_count)),
-                        env_float("CLUSTER_MAX_AGE_S", Params.max_age_s))
+CLUSTER_PARAMS = Params(
+    env_float("CLUSTER_RADIUS_M", Params.radius_m),
+    int(env_float("CLUSTER_MIN_COUNT", Params.min_count)),
+    env_float("CLUSTER_MAX_AGE_S", Params.max_age_s),
+)
 
 
 class Engine:
@@ -101,8 +104,17 @@ class Engine:
         for key, c in cues.items():
             a = self.active.get(key)
             if a is None:
-                a = Alert(aid=f"a-{next(self._ids):05d}", rule=c.rule, severity=c.severity, title=c.title,
-                          explanation=c.explanation, objects=c.objects, confidence=c.confidence, xy=c.xy, t=t)
+                a = Alert(
+                    aid=f"a-{next(self._ids):05d}",
+                    rule=c.rule,
+                    severity=c.severity,
+                    title=c.title,
+                    explanation=c.explanation,
+                    objects=c.objects,
+                    confidence=c.confidence,
+                    xy=c.xy,
+                    t=t,
+                )
                 self.active[key] = a
                 self.history.append(a)
                 changed.append(a)

@@ -50,8 +50,15 @@ export type WorldObjectsData = {
 export type WorldEvent = { eid: string; kind: string; xy: Vec2; t: number; ttl_s: number; sid: string };
 
 // worlds.<wid>, from ingest: a world's mission, map and the names of its drones
-export type WorldInfo = { wid: string; mission: string; map: string; kind: "live" | "replay"; started: number;
-  ended?: number | null; drones: Record<string, string> }; // sid -> name
+export type WorldInfo = {
+  wid: string;
+  mission: string;
+  map: string;
+  kind: "live" | "replay";
+  started: number;
+  ended?: number | null;
+  drones: Record<string, string>;
+}; // sid -> name
 
 export type Snapshot = { objects: WorldObject[]; events: WorldEvent[]; t?: number; map?: string | null };
 
@@ -85,15 +92,25 @@ export type TruthMatch = { truth_id: number; grp: string; xy: Vec2; oid?: string
 export type GroupEval = { n: number; cep50_m?: number; cep90_m?: number; detected: number; in_view: number };
 
 // a 30 s prediction against where the unit really was; still_: the place it was last seen against the same
-export type PredictionEval = { n: number; cep50_m?: number; cep90_m?: number; still_cep50_m?: number;
-  still_cep90_m?: number };
+export type PredictionEval = {
+  n: number;
+  cep50_m?: number;
+  cep90_m?: number;
+  still_cep50_m?: number;
+  still_cep90_m?: number;
+};
 
 // "~N hidden" badges against the true units there: shares exact / off by at most one, mean of badge - true
 export type HiddenCountEval = { n: number; exact?: number; within_1?: number; mean_diff?: number };
 
-export type EvalData = { window_s: number; groups: Record<string, GroupEval>;
-  prediction?: Record<string, PredictionEval>; hidden_count?: HiddenCountEval; truth: TruthMatch[];
-  false_objects?: string[] };
+export type EvalData = {
+  window_s: number;
+  groups: Record<string, GroupEval>;
+  prediction?: Record<string, PredictionEval>;
+  hidden_count?: HiddenCountEval;
+  truth: TruthMatch[];
+  false_objects?: string[];
+};
 
 export type StreamDiag = { fps_in: number; fps_out: number; dropped: number; latency_ms?: number | null };
 

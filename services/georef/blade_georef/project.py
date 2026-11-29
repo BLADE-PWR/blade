@@ -1,6 +1,7 @@
 """Pixel -> terrain for one frame: every box's anchor, the image corners and the optical axis. Soldiers
 use the box's bottom-centre; vehicles the box centre against terrain raised by half their height
 (a vehicle box's bottom edge is its near side, which differs per drone)."""
+
 from __future__ import annotations
 
 import math
@@ -42,11 +43,18 @@ def project_frame(terrain: Terrain, tel: dict, dets: list[dict]) -> dict:
         if np.isfinite(hit[0]):
             slant = float(np.linalg.norm(hit - cam.o))
             p["xyz"] = [round(float(v), 2) for v in hit]
-            p["sigma_m"] = round(ground_sigma(slant, math.asin(min(1.0, -ray[2])) if ray[2] < 0 else 0.0,
-                                              cam.ifov_rad(), d["box"][3] - d["box"][1], d["grp"]), 2)
+            p["sigma_m"] = round(
+                ground_sigma(
+                    slant,
+                    math.asin(min(1.0, -ray[2])) if ray[2] < 0 else 0.0,
+                    cam.ifov_rad(),
+                    d["box"][3] - d["box"][1],
+                    d["grp"],
+                ),
+                2,
+            )
         pts.append(p)
-    footprint = [[round(float(h[0]), 1), round(float(h[1]), 1)] if np.isfinite(h[0]) else None
-                 for h in hits[n:n + 4]]
+    footprint = [[round(float(h[0]), 1), round(float(h[1]), 1)] if np.isfinite(h[0]) else None for h in hits[n : n + 4]]
     centre = hits[n + 4]
     out = {"camera": [round(float(v), 2) for v in cam.o], "footprint": footprint, "pts": pts}
     if np.isfinite(centre[0]):

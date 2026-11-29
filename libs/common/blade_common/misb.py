@@ -1,4 +1,5 @@
 """MISB ST 0601.8 UAS Datalink Local Set: the standard drone telemetry KLV item, built from tel record."""
+
 from __future__ import annotations
 
 import logging
@@ -68,17 +69,30 @@ def encode_0601(tel: dict) -> bytes | None:
     for tag, key in ((3, "mission"), (10, "drone")):
         if text := tel.get(key):
             items.append(item(tag, str(text).encode("ascii", "replace")[:127]))
-    items += [item(5, unsigned(0.0, 0, 360, 2)), item(6, signed(0.0, 20, 2)), item(7, signed(0.0, 50, 2)),
-              item(13, signed(lat, 90, 4)), item(14, signed(lon, 180, 4)), item(15, unsigned(z, -900, 19000, 2)),
-              item(16, unsigned(cam["hfov_deg"], 0, 180, 2)), item(17, unsigned(cam["vfov_deg"], 0, 180, 2)),
-              item(18, unsigned(az, 0, 360, 4)), item(19, signed(el, 180, 4)), item(20, unsigned(roll, 0, 360, 4))]
+    items += [
+        item(5, unsigned(0.0, 0, 360, 2)),
+        item(6, signed(0.0, 20, 2)),
+        item(7, signed(0.0, 50, 2)),
+        item(13, signed(lat, 90, 4)),
+        item(14, signed(lon, 180, 4)),
+        item(15, unsigned(z, -900, 19000, 2)),
+        item(16, unsigned(cam["hfov_deg"], 0, 180, 2)),
+        item(17, unsigned(cam["vfov_deg"], 0, 180, 2)),
+        item(18, unsigned(az, 0, 360, 4)),
+        item(19, signed(el, 180, 4)),
+        item(20, unsigned(roll, 0, 360, 4)),
+    ]
     rng = tel.get("range_m")
     if rng and rng > 0:  # the laser point: along the optical axis, so pos + range * forward
         f = _unit(cam["z_axis"])
         hx, hy, hz = (p + rng * d for p, d in zip(cam["pos_asl"], f))
         hlat, hlon = to_latlon(mp, hx, hy)
-        items += [item(21, unsigned(rng, 0, 5_000_000, 4)), item(23, signed(hlat, 90, 4)),
-                  item(24, signed(hlon, 180, 4)), item(25, unsigned(hz, -900, 19000, 2))]
+        items += [
+            item(21, unsigned(rng, 0, 5_000_000, 4)),
+            item(23, signed(hlat, 90, 4)),
+            item(24, signed(hlon, 180, 4)),
+            item(25, unsigned(hz, -900, 19000, 2)),
+        ]
     items.append(item(65, bytes([VERSION])))
     body = b"".join(items)
     head = UAS_LS_KEY + ber_length(len(body) + 4) + body + b"\x01\x02"  # Tag 1 last, its value the sum so far

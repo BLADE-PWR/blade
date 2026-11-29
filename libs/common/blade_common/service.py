@@ -1,4 +1,5 @@
 """Config from the environment, per-stream diag, running uvicorn."""
+
 from __future__ import annotations
 
 import asyncio
@@ -38,8 +39,9 @@ def env_bool(name: str, default: bool) -> bool:
 
 
 def setup_logging() -> None:
-    logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),
-                        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    logging.basicConfig(
+        level=os.environ.get("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(name)s: %(message)s"
+    )
 
 
 @dataclass
@@ -91,12 +93,18 @@ class Diag:
         streams = {}
         for sid, c in self._c.items():
             lat = sorted(c.latency)
-            streams[sid] = StreamDiag(fps_in=round(c.n_in / dt, 1), fps_out=round(c.n_out / dt, 1),
-                                      queue=c.queue, dropped=c.dropped, skipped=c.skipped,
-                                      latency_ms=round(lat[len(lat) // 2] * 1000, 1) if lat else None,
-                                      clock_ms=None if c.clock is None else round(c.clock * 1000, 1))
-        self._c = defaultdict(_Counter, {sid: _Counter(queue=c.queue) for sid, c in self._c.items()
-                                         if c.n_in or c.n_out or c.queue})
+            streams[sid] = StreamDiag(
+                fps_in=round(c.n_in / dt, 1),
+                fps_out=round(c.n_out / dt, 1),
+                queue=c.queue,
+                dropped=c.dropped,
+                skipped=c.skipped,
+                latency_ms=round(lat[len(lat) // 2] * 1000, 1) if lat else None,
+                clock_ms=None if c.clock is None else round(c.clock * 1000, 1),
+            )
+        self._c = defaultdict(
+            _Counter, {sid: _Counter(queue=c.queue) for sid, c in self._c.items() if c.n_in or c.n_out or c.queue}
+        )
         return DiagData(service=self.service, instance=self.instance, streams=streams)
 
     async def run(self, nc, period: float = 1.0) -> None:
@@ -104,8 +112,7 @@ class Diag:
             await asyncio.sleep(period)
             try:
                 snap = self.snapshot()
-                await nc.publish(f"diag.{self.service}",
-                                 jdump({"ts": {}, "data": snap.model_dump(exclude_none=True)}))
+                await nc.publish(f"diag.{self.service}", jdump({"ts": {}, "data": snap.model_dump(exclude_none=True)}))
             except Exception:
                 log.exception("diag publish failed")
 
@@ -114,5 +121,9 @@ def run_app(app_path: str, default_port: int) -> None:
     import uvicorn
 
     setup_logging()
-    uvicorn.run(app_path, host=env_str("HOST", "0.0.0.0"), port=env_int("PORT", default_port),
-                log_level=os.environ.get("LOG_LEVEL", "info").lower())
+    uvicorn.run(
+        app_path,
+        host=env_str("HOST", "0.0.0.0"),
+        port=env_int("PORT", default_port),
+        log_level=os.environ.get("LOG_LEVEL", "info").lower(),
+    )

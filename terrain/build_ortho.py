@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """grad_meh sat/{col}/{row}.png tiles -> ortho/<mpp>m/<px>_<py>.png chunks with .pgw world files,
 plus coarser levels (2x, 4x ...)."""
+
 import argparse
 import json
 import shutil
@@ -26,14 +27,14 @@ mpp0 = world / (n_cols * tile)
 ortho = args.out / "ortho"
 shutil.rmtree(ortho, ignore_errors=True)
 for k in range(args.levels):
-    (ortho / f"{mpp0 * 2 ** k:g}m").mkdir(parents=True)
+    (ortho / f"{mpp0 * 2**k:g}m").mkdir(parents=True)
 
 for path in tiles:
     col, row = int(path.parent.name), int(path.stem)
     print(path)
     full = Image.open(path).convert("RGB")
     for k in range(args.levels):
-        f = 2 ** k
+        f = 2**k
         im = full.reduce(f) if f > 1 else full
         mpp = mpp0 * f
         for y in range(0, im.height, args.chunk):

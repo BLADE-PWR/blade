@@ -4,6 +4,7 @@ arrived), index.jsonl ({"o": offset, "n": bytes, "t": receive time} per chunk, w
 lists its drones, and each drone's segments are in <id>/<drone>/<NNN>/ (a new one each time its uplink connected
 again, since a new connection is a new MPEG-TS stream whose timestamps start over). An imported stream is a
 recording of one drone with one segment, in <id>/drone/000/."""
+
 from __future__ import annotations
 
 import json
@@ -23,8 +24,17 @@ IMPORT_SEGMENT = "drone/000"
 def scan_ts(ts: Path) -> dict:
     """Read a .ts without decoding: frame range, image size, scene, map, mission, drone, fps, duration, and a PTS
     index."""
-    info: dict = {"frames": 0, "frame_first": None, "frame_last": None, "image": None, "scene": None,
-                  "map": None, "mission": None, "seed": None, "drone": None}
+    info: dict = {
+        "frames": 0,
+        "frame_first": None,
+        "frame_last": None,
+        "image": None,
+        "scene": None,
+        "map": None,
+        "mission": None,
+        "seed": None,
+        "drone": None,
+    }
     index, pts0, pts_last = [], None, None
     with av.open(str(ts)) as c:
         v = next((s for s in c.streams if s.type == "video"), None)
@@ -61,10 +71,10 @@ def scan_ts(ts: Path) -> dict:
 def _pes_key(pkt: bytes) -> bytes | None:
     """The KLV key (first 16 payload bytes) of a TS packet that starts a PES."""
     i = 4 + (1 + pkt[4] if pkt[3] & 0x20 else 0)  # skip the adaptation field
-    if pkt[i:i + 3] != b"\x00\x00\x01":
+    if pkt[i : i + 3] != b"\x00\x00\x01":
         return None
     i += 9 + pkt[i + 8]  # skip the PES header
-    return pkt[i:i + 16]
+    return pkt[i : i + 16]
 
 
 def frame_ends(ts: Path) -> list[int]:
@@ -112,10 +122,16 @@ def finalize(rec_dir: Path, extra: dict | None = None) -> dict:
         write_index_from_pts(rec_dir, pts_index, ts.stat().st_size)
     m = rec_dir / "manifest.json"
     old = json.loads(m.read_text()) if m.exists() else {}
-    manifest = {"id": rec_dir.name, **old, **(extra or {}), **info,
-                "drone": old.get("drone") or info["drone"],  # e.g. uav1-2 if uav1 was taken
-                "bytes": ts.stat().st_size, "has_truth": (rec_dir / "truth.jsonl").exists(),
-                "finalized": time.time()}
+    manifest = {
+        "id": rec_dir.name,
+        **old,
+        **(extra or {}),
+        **info,
+        "drone": old.get("drone") or info["drone"],  # e.g. uav1-2 if uav1 was taken
+        "bytes": ts.stat().st_size,
+        "has_truth": (rec_dir / "truth.jsonl").exists(),
+        "finalized": time.time(),
+    }
     m.write_text(json.dumps(manifest, indent=2) + "\n")
     return manifest
 
@@ -149,15 +165,32 @@ def finalize_mission(mission_dir: Path, extra: dict | None = None) -> dict | Non
     drones: dict[str, dict] = {}
     for name, d, m, first, last in segs:
         dr = drones.setdefault(name, {"name": name, "start_s": round(first - t0, 3), "segments": []})
-        dr["segments"].append({"dir": d.relative_to(mission_dir).as_posix(), "start_s": round(first - t0, 3),
-                               "duration_s": round(last - first, 3), "frames": m.get("frames", 0)})
+        dr["segments"].append(
+            {
+                "dir": d.relative_to(mission_dir).as_posix(),
+                "start_s": round(first - t0, 3),
+                "duration_s": round(last - first, 3),
+                "frames": m.get("frames", 0),
+            }
+        )
     first_m, end = segs[0][2], max(s[4] for s in segs)
-    manifest = {**old, **(extra or {}), "id": mission_dir.name, "recording": False,
-                "map": old.get("map") or first_m.get("map"), "mission": old.get("mission") or first_m.get("mission"),
-                "scene": first_m.get("scene"), "started": t0, "ended": end, "duration_s": round(end - t0, 3),
-                "frames": sum(s[2].get("frames", 0) for s in segs), "bytes": sum(s[2].get("bytes", 0) for s in segs),
-                "has_truth": any(s[2].get("has_truth") for s in segs), "drones": list(drones.values()),
-                "finalized": time.time()}
+    manifest = {
+        **old,
+        **(extra or {}),
+        "id": mission_dir.name,
+        "recording": False,
+        "map": old.get("map") or first_m.get("map"),
+        "mission": old.get("mission") or first_m.get("mission"),
+        "scene": first_m.get("scene"),
+        "started": t0,
+        "ended": end,
+        "duration_s": round(end - t0, 3),
+        "frames": sum(s[2].get("frames", 0) for s in segs),
+        "bytes": sum(s[2].get("bytes", 0) for s in segs),
+        "has_truth": any(s[2].get("has_truth") for s in segs),
+        "drones": list(drones.values()),
+        "finalized": time.time(),
+    }
     m_path.write_text(json.dumps(manifest, indent=2) + "\n")
     return manifest
 

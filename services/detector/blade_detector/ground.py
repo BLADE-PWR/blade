@@ -1,5 +1,6 @@
 """Box size on the ground from the frame's telemetry: drop boxes no object of their group can fill (model.yaml
 max_size_m), and pick the model input size that brings small objects to the size the model knows (auto_imgsz)."""
+
 from __future__ import annotations
 
 import math
@@ -27,8 +28,9 @@ def metres_per_px(tel: dict, xyxy: np.ndarray) -> np.ndarray:
     return cam.ifov_rad() * t * (d @ cam.f)
 
 
-def too_big(max_m: np.ndarray, tel: dict, xyxy: np.ndarray, conf: np.ndarray, cls: np.ndarray, sx: float,
-            sy: float) -> np.ndarray:
+def too_big(
+    max_m: np.ndarray, tel: dict, xyxy: np.ndarray, conf: np.ndarray, cls: np.ndarray, sx: float, sy: float
+) -> np.ndarray:
     """Boxes (decoded image pixels, scaled by sx, sy to tel pixels) whose longer side is longer on the ground than
     max_m[cls]. When most confident boxes of the frame look too big, the telemetry is wrong (another scene, zoom
     lag), not the boxes, so the frame keeps them all."""

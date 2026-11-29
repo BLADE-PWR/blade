@@ -17,7 +17,7 @@ def _render(frame, bar, width=640, height=360, background=90):
     x, y, s, nb = bar
     img = np.full((height, width, 3), background, np.uint8)
     for k, white in enumerate([True, False] + [bool((frame >> i) & 1) for i in range(nb)]):
-        img[y:y + s, x + s * k:x + s * (k + 1)] = 255 if white else 0
+        img[y : y + s, x + s * k : x + s * (k + 1)] = 255 if white else 0
     return img
 
 
@@ -95,10 +95,17 @@ def test_ray_hits_terrain():
 
 
 def test_camera_project_ray_roundtrip():
-    tel = {"camera": {"pos_asl": [19435.35, 11575.718, 320.3],
-                      "x_axis": [0.7770736, -0.6294097, 0.0], "y_axis": [0.2182636, 0.2694697, 0.9379483],
-                      "z_axis": [0.5903538, 0.7288549, -0.346775], "hfov_deg": 11.655936, "vfov_deg": 6.571955},
-           "image": {"w": 1920, "h": 1080}}
+    tel = {
+        "camera": {
+            "pos_asl": [19435.35, 11575.718, 320.3],
+            "x_axis": [0.7770736, -0.6294097, 0.0],
+            "y_axis": [0.2182636, 0.2694697, 0.9379483],
+            "z_axis": [0.5903538, 0.7288549, -0.346775],
+            "hfov_deg": 11.655936,
+            "vfov_deg": 6.571955,
+        },
+        "image": {"w": 1920, "h": 1080},
+    }
     cam = Camera(tel)
     px = np.array([[0, 0], [960, 540], [1919, 1079], [300, 800]], float)
     d = cam.rays(px[:, 0], px[:, 1])

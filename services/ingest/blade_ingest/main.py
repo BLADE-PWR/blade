@@ -1,6 +1,7 @@
 """ingest: the server's only way in for video, live or replayed: MPEG-TS over UDP/TCP :9000 or
 POST /push/{sid}, sim truth over UDP :9100. Gives each live drone its world and stream id (worlds.py).
 Publishes frames/truth/registry/events.<sid>, raw.<sid> (live bytes, for recording) and worlds.<wid>."""
+
 from __future__ import annotations
 
 import asyncio
@@ -73,8 +74,15 @@ class Ingest:
         else:
             j = self.worlds.join_replay(src.wid, src.sid, mission, map_name, asked)
         src.joined, src.sid, src.wid, src.drone = want, j.sid, j.world.wid, j.name
-        log.info("%s: drone %s is %s in world %s (mission %s, map %s)", src.key, j.name, j.sid, j.world.wid,
-                 mission, map_name)
+        log.info(
+            "%s: drone %s is %s in world %s (mission %s, map %s)",
+            src.key,
+            j.name,
+            j.sid,
+            j.world.wid,
+            mission,
+            map_name,
+        )
         if j.changed:
             self._spawn(self.announce(j.world.info()))
 
@@ -108,10 +116,15 @@ class Ingest:
         tel.pop("sid", None)  # recordings made before names and ids were split
         tel["drone"] = src.drone
         ts = frame_ts(src.kind, tel, p.t_in, p.t_out)
-        env = Envelope(sid=src.sid, frame=tel.get("frame"), wid=src.wid, ts=ts,
-                       data=FrameData.model_validate({"tel": tel, "jpeg": {"w": p.jpeg_size[0],
-                                                                         "h": p.jpeg_size[1]}}).model_dump(
-                           exclude_none=True))
+        env = Envelope(
+            sid=src.sid,
+            frame=tel.get("frame"),
+            wid=src.wid,
+            ts=ts,
+            data=FrameData.model_validate({"tel": tel, "jpeg": {"w": p.jpeg_size[0], "h": p.jpeg_size[1]}}).model_dump(
+                exclude_none=True
+            ),
+        )
         self.diag.got(src.sid)
         self.diag.sent(src.sid, latency_s=p.t_out - ts["capture"])
         if src.kind == "live" and tel.get("t_capture"):
@@ -125,8 +138,7 @@ class Ingest:
 
     def new_source(self, key: str, kind: str, sid: str | None = None, wid: str | None = None) -> Source:
         # a short pipe for replays keeps their truth close to what is being decoded
-        src = Source(key=key, kind=kind, sid_override=sid, wid=wid,
-                     pipe=PipeReader(16 if kind == "replay" else 256))
+        src = Source(key=key, kind=kind, sid_override=sid, wid=wid, pipe=PipeReader(16 if kind == "replay" else 256))
         src.on_frame = lambda p, s=src: self.on_frame(s, p)
         src.assign = self.assign
         src.on_sid = self.on_sid
@@ -140,7 +152,7 @@ class Ingest:
                 slot[1] = t
             slot[0] += data
             if len(slot[0]) > 8 << 20:  # no sid yet after 8 MB: not a ZPI stream
-                slot[0] = slot[0][-(4 << 20):]
+                slot[0] = slot[0][-(4 << 20) :]
         self._flush_raw(src)
 
     def _flush_raw(self, src: Source, force: bool = False) -> None:
@@ -153,11 +165,20 @@ class Ingest:
             data, t = bytes(slot[0]), slot[1]
             slot[0] = bytearray()
         for i in range(0, len(data), 512 * 1024):
-            self._spawn(self.nc.publish(f"raw.{src.sid}", data[i:i + 512 * 1024],
-                                        headers={"t": f"{t:.6f}", "src": src.key, "wid": src.wid or "",
-                                                 "drone": src.drone or src.sid,
-                                                 "mission": src.joined[0] if src.joined else "",
-                                                 "map": src.joined[1] if src.joined else ""}))
+            self._spawn(
+                self.nc.publish(
+                    f"raw.{src.sid}",
+                    data[i : i + 512 * 1024],
+                    headers={
+                        "t": f"{t:.6f}",
+                        "src": src.key,
+                        "wid": src.wid or "",
+                        "drone": src.drone or src.sid,
+                        "mission": src.joined[0] if src.joined else "",
+                        "map": src.joined[1] if src.joined else "",
+                    },
+                )
+            )
 
     def video_udp(self) -> None:
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -192,8 +213,9 @@ class Ingest:
                 conn, addr = srv.accept()
             except TimeoutError:
                 continue
-            threading.Thread(target=self._tcp_conn, args=(conn, addr), name=f"tcp-{addr[0]}:{addr[1]}",
-                             daemon=True).start()
+            threading.Thread(
+                target=self._tcp_conn, args=(conn, addr), name=f"tcp-{addr[0]}:{addr[1]}", daemon=True
+            ).start()
 
     def _tcp_conn(self, conn: socket.socket, addr) -> None:
         key = f"tcp:{addr[0]}:{addr[1]}"
@@ -317,8 +339,9 @@ async def missions():
 async def stop_mission(mission: str):
     """End every live world of the mission now, instead of after EXPIRE_S: services drop its objects and alerts, and
     its recordings are closed. Drones still sending start the mission afresh, with new ids."""
-    ended = [w["wid"] for w in svc.worlds.of_mission(mission)
-             if await svc.end_world(w["wid"], "stopped by the operator")]
+    ended = [
+        w["wid"] for w in svc.worlds.of_mission(mission) if await svc.end_world(w["wid"], "stopped by the operator")
+    ]
     return {"mission": mission, "ended": ended}
 
 

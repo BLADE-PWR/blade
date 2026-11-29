@@ -7,15 +7,41 @@ from blade_common.geo import to_latlon
 from blade_world import main as wm
 from blade_world.export import geojson, kml, points
 
-SNAP = {"wid": "w-1", "t": 1795724192.0, "map": "altis",
-        "objects": [{"oid": "o-1", "grp": "soldier", "pose": "standing", "xy": [1000.0, 2000.0], "z": 52.3,
-                     "sigma_m": 2.04, "n_obs": 9, "seen_by": ["uav1"], "first": 1795724173.0,
-                     "last": 1795724190.0, "state": "active"},
-                    {"oid": "o-2", "grp": "tank", "xy": [1500.0, 2500.0], "vel": [3.0, 0.0], "n_obs": 20,
-                     "pred": [{"dt_s": 30, "xy": [1590.0, 2500.0], "sigma_m": 5.0}], "seen_by": ["uav1", "uav2"],
-                     "first": 1795724180.0, "last": 1795724191.0, "state": "stale"}],
-        "events": [{"eid": "e-1", "kind": "explosion", "xy": [1200.0, 2100.0], "t": 1795724185.0, "ttl_s": 5,
-                    "sid": "uav2"}]}
+SNAP = {
+    "wid": "w-1",
+    "t": 1795724192.0,
+    "map": "altis",
+    "objects": [
+        {
+            "oid": "o-1",
+            "grp": "soldier",
+            "pose": "standing",
+            "xy": [1000.0, 2000.0],
+            "z": 52.3,
+            "sigma_m": 2.04,
+            "n_obs": 9,
+            "seen_by": ["uav1"],
+            "first": 1795724173.0,
+            "last": 1795724190.0,
+            "state": "active",
+        },
+        {
+            "oid": "o-2",
+            "grp": "tank",
+            "xy": [1500.0, 2500.0],
+            "vel": [3.0, 0.0],
+            "n_obs": 20,
+            "pred": [{"dt_s": 30, "xy": [1590.0, 2500.0], "sigma_m": 5.0}],
+            "seen_by": ["uav1", "uav2"],
+            "first": 1795724180.0,
+            "last": 1795724191.0,
+            "state": "stale",
+        },
+    ],
+    "events": [
+        {"eid": "e-1", "kind": "explosion", "xy": [1200.0, 2100.0], "t": 1795724185.0, "ttl_s": 5, "sid": "uav2"}
+    ],
+}
 
 
 def test_geojson_has_one_point_per_object_and_event_longitude_first():
@@ -24,11 +50,20 @@ def test_geojson_has_one_point_per_object_and_event_longitude_first():
     soldier, tank, blast = doc["features"]
     lat, lon = to_latlon("altis", 1000.0, 2000.0)
     assert soldier["geometry"] == {"type": "Point", "coordinates": [round(lon, 7), round(lat, 7)]}  # RFC 7946: lon, lat
-    assert soldier["properties"] == {"name": "soldier o-1", "type": "object", "id": "o-1", "class": "soldier",
-                                    "pose": "standing", "state": "active", "hidden": False, "altitude_m": 52.3,
-                                    "sigma_m": 2.0,
-                                    "first_seen": "2026-11-26T20:16:13Z", "last_seen": "2026-11-26T20:16:30Z",
-                                    "seen_by": "uav1"}
+    assert soldier["properties"] == {
+        "name": "soldier o-1",
+        "type": "object",
+        "id": "o-1",
+        "class": "soldier",
+        "pose": "standing",
+        "state": "active",
+        "hidden": False,
+        "altitude_m": 52.3,
+        "sigma_m": 2.0,
+        "first_seen": "2026-11-26T20:16:13Z",
+        "last_seen": "2026-11-26T20:16:30Z",
+        "seen_by": "uav1",
+    }
     assert tank["properties"]["speed_mps"] == 3.0 and tank["properties"]["heading_deg"] == 90.0  # moving east
     assert blast["properties"]["type"] == "event" and blast["properties"]["time"] == "2026-11-26T20:16:25Z"
 

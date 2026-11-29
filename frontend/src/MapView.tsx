@@ -8,7 +8,15 @@ import type { Cluster, Prediction, Vec2, WorldObject } from "./contracts";
 import { inside, loadWeights, MAX_WEIGHT, saveWeights, strength, type Weights, weightOf } from "./force";
 import { getJSON } from "./gateway";
 import {
-  type Drone, droneName, type Filter, type ShownAlert, type Situation, shownWorld, visible, type WorldView, worldNow,
+  type Drone,
+  droneName,
+  type Filter,
+  type ShownAlert,
+  type Situation,
+  shownWorld,
+  visible,
+  type WorldView,
+  worldNow,
 } from "./situation";
 
 const TILE_PX = 256;
@@ -42,8 +50,14 @@ const SIDC: Record<string, string> = {
 };
 const DRONE_SIDC = "SFAPMFQ--------";
 
-type Layers = { drones: boolean; motion: boolean; uncertainty: boolean; truth: boolean; groups: boolean;
-  density: boolean };
+type Layers = {
+  drones: boolean;
+  motion: boolean;
+  uncertainty: boolean;
+  truth: boolean;
+  groups: boolean;
+  density: boolean;
+};
 const LAYER_NAMES: [keyof Layers, string][] = [
   ["drones", "Drones and camera footprints"],
   ["motion", "Motion and prediction"],
@@ -60,7 +74,11 @@ const ll = (xy: Vec2 | number[]) => L.latLng(xy[1], xy[0]);
 export type Background = "auto" | "hillshade";
 
 class OrthoTiles extends L.TileLayer {
-  constructor(private mapId: string, private layer: Background, bounds: L.LatLngBounds) {
+  constructor(
+    private mapId: string,
+    private layer: Background,
+    bounds: L.LatLngBounds,
+  ) {
     super("", { tileSize: TILE_PX, minZoom: MIN_ZOOM, maxZoom: MAX_ZOOM, bounds });
   }
 
@@ -68,8 +86,14 @@ class OrthoTiles extends L.TileLayer {
     const side = TILE_PX / 2 ** c.z; // m
     const x0 = c.x * side;
     const y1 = -c.y * side;
-    const q = new URLSearchParams({ x0: `${x0}`, y0: `${y1 - side}`, x1: `${x0 + side}`, y1: `${y1}`,
-      mpp: `${side / TILE_PX}`, layer: this.layer });
+    const q = new URLSearchParams({
+      x0: `${x0}`,
+      y0: `${y1 - side}`,
+      x1: `${x0 + side}`,
+      y1: `${y1}`,
+      mpp: `${side / TILE_PX}`,
+      layer: this.layer,
+    });
     return `/api/maps/${this.mapId}/crop?${q}`;
   }
 }
@@ -92,21 +116,32 @@ function objectIcon(o: WorldObject, count: number, selected: boolean): L.DivIcon
   const badge = count > 1 ? `<span class="badge">+${count - 1}</span>` : "";
   const label = selected ? `<span class="sym-label selected">${o.oid}</span>` : "";
   const cls = `sym${o.state === "stale" ? " stale" : ""}`;
-  return L.divIcon({ className: cls, html: symbolSvg(SIDC[o.grp] ?? SIDC.soldier) + badge + label,
-    iconSize: [SYMBOL_PX * 1.5, SYMBOL_PX * 1.5] });
+  return L.divIcon({
+    className: cls,
+    html: symbolSvg(SIDC[o.grp] ?? SIDC.soldier) + badge + label,
+    iconSize: [SYMBOL_PX * 1.5, SYMBOL_PX * 1.5],
+  });
 }
 
 function droneIcon(name: string, focus: boolean): L.DivIcon {
-  return L.divIcon({ className: `sym drone${focus ? " focus" : ""}`, iconSize: [SYMBOL_PX * 1.5, SYMBOL_PX * 1.5],
-    html: symbolSvg(DRONE_SIDC) + `<span class="sym-label">${name}</span>` });
+  return L.divIcon({
+    className: `sym drone${focus ? " focus" : ""}`,
+    iconSize: [SYMBOL_PX * 1.5, SYMBOL_PX * 1.5],
+    html: symbolSvg(DRONE_SIDC) + `<span class="sym-label">${name}</span>`,
+  });
 }
 
 function eventIcon(kind: string, age: number): L.DivIcon {
-  const star = "30,16 21.5,18.3 25.9,25.9 18.3,21.5 16,30 13.7,21.5 6.1,25.9 10.5,18.3 2,16 10.5,13.7 6.1,6.1 " +
+  const star =
+    "30,16 21.5,18.3 25.9,25.9 18.3,21.5 16,30 13.7,21.5 6.1,25.9 10.5,18.3 2,16 10.5,13.7 6.1,6.1 " +
     "13.7,10.5 16,2 18.3,10.5 25.9,6.1 21.5,13.7";
-  return L.divIcon({ className: "sym", iconSize: [18, 18], html:
-    `<svg width="18" height="18" viewBox="0 0 32 32"><polygon points="${star}" fill="${colorOf(kind)}" ` +
-    `stroke="#000" stroke-width="1.5"/></svg><span class="sym-label">${nameOf(kind)}, ${age.toFixed(0)} s</span>` });
+  return L.divIcon({
+    className: "sym",
+    iconSize: [18, 18],
+    html:
+      `<svg width="18" height="18" viewBox="0 0 32 32"><polygon points="${star}" fill="${colorOf(kind)}" ` +
+      `stroke="#000" stroke-width="1.5"/></svg><span class="sym-label">${nameOf(kind)}, ${age.toFixed(0)} s</span>`,
+  });
 }
 
 function stacks(map: L.Map, objects: WorldObject[], selected: string | null): WorldObject[][] {
@@ -149,21 +184,25 @@ function drawMotion(group: L.LayerGroup, o: WorldObject, selected: boolean, now:
   if (!o.vel || preds.length === 0) return;
   const color = colorOf(o.grp);
   const pts = [o.xy, ...preds.map((p) => p.xy)].flatMap((xy, i) =>
-    circle(xy, CONE_K * (i === 0 ? (o.sigma_m ?? 0) : preds[i - 1].sigma_m)));
-  L.polygon(hull(pts).map(ll), { color, weight: 1, opacity: 0.7, dashArray: "4 4", fillOpacity: 0.12 })
-    .addTo(group);
+    circle(xy, CONE_K * (i === 0 ? (o.sigma_m ?? 0) : preds[i - 1].sigma_m)),
+  );
+  L.polygon(hull(pts).map(ll), { color, weight: 1, opacity: 0.7, dashArray: "4 4", fillOpacity: 0.12 }).addTo(group);
   const tip: Vec2 = [o.xy[0] + o.vel[0] * ARROW_S, o.xy[1] + o.vel[1] * ARROW_S];
   L.polyline([ll(o.xy), ll(tip)], { color, weight: 3 }).addTo(group);
-  L.polyline([o.xy, ...preds.map((p) => p.xy)].map(ll), { color, weight: 1, opacity: 0.6, dashArray: "2 5" })
-    .addTo(group);
+  L.polyline([o.xy, ...preds.map((p) => p.xy)].map(ll), { color, weight: 1, opacity: 0.6, dashArray: "2 5" }).addTo(
+    group,
+  );
   for (const p of preds) horizonMarker(p, color, selected).addTo(group);
 }
 
 function horizonMarker(p: Prediction, color: string, labelled: boolean): L.Marker {
   const ring = p.dt_s > HORIZON_S ? " ring" : "";
   const label = labelled ? `<span class="horizon-label">${Math.round(p.dt_s)} s</span>` : "";
-  const icon = L.divIcon({ className: "horizon", iconSize: [12, 12],
-    html: `<span class="horizon-dot${ring}" style="--c:${color}"></span>${label}` });
+  const icon = L.divIcon({
+    className: "horizon",
+    iconSize: [12, 12],
+    html: `<span class="horizon-dot${ring}" style="--c:${color}"></span>${label}`,
+  });
   return L.marker(ll(p.xy), { icon, interactive: false, keyboard: false });
 }
 
@@ -174,25 +213,43 @@ function drawDrones(group: L.LayerGroup, sit: Situation, focus: string | null, m
     if (!d.geo || !onMap(d, mapId)) continue;
     const own = d.sid === focus;
     const fp = d.geo.footprint.filter((p): p is Vec2 => p !== null);
-    L.polygon(fp.map(ll), { color: own ? "#ffffff" : "#c9d1d9", weight: own ? 2 : 1.5,
-      dashArray: own ? undefined : "6 4", fillOpacity: own ? 0.08 : 0.03 }).addTo(group);
+    L.polygon(fp.map(ll), {
+      color: own ? "#ffffff" : "#c9d1d9",
+      weight: own ? 2 : 1.5,
+      dashArray: own ? undefined : "6 4",
+      fillOpacity: own ? 0.08 : 0.03,
+    }).addTo(group);
     L.polyline(d.route.map(ll), { color: "#80e0ff", weight: 2, dashArray: "6 5" }).addTo(group);
     if (d.geo.centre) {
-      L.polyline([ll(d.geo.camera), ll(d.geo.centre)], { color: "#ffffff", weight: 1.2, opacity: 0.5,
-        dashArray: "4 5" }).addTo(group);
+      L.polyline([ll(d.geo.camera), ll(d.geo.centre)], {
+        color: "#ffffff",
+        weight: 1.2,
+        opacity: 0.5,
+        dashArray: "4 5",
+      }).addTo(group);
     }
     L.marker(ll(d.geo.camera), { interactive: false, icon: droneIcon(droneName(sit, d.sid), own) }).addTo(group);
   }
 }
 
-function drawObjects(group: L.LayerGroup, objects: WorldObject[], selected: string | null, layers: Layers,
-  now: number): void {
+function drawObjects(
+  group: L.LayerGroup,
+  objects: WorldObject[],
+  selected: string | null,
+  layers: Layers,
+  now: number,
+): void {
   for (const o of objects) {
     const sel = o.oid === selected;
     if (layers.motion) drawMotion(group, o, sel, now);
     if (layers.uncertainty && o.sigma_m !== null && (sel || o.sigma_m >= UNCERTAIN_M)) {
-      L.circle(ll(o.xy), { radius: CONE_K * o.sigma_m, color: "#ffffff", weight: 1.5, dashArray: "3 3",
-        fillOpacity: 0.08 }).addTo(group);
+      L.circle(ll(o.xy), {
+        radius: CONE_K * o.sigma_m,
+        color: "#ffffff",
+        weight: 1.5,
+        dashArray: "3 3",
+        fillOpacity: 0.08,
+      }).addTo(group);
     }
   }
 }
@@ -219,7 +276,8 @@ class HeatLayer extends L.Layer {
   }
 
   set(spots: { xy: Vec2; w: number }[]): void {
-    const same = spots.length === this.spots.length &&
+    const same =
+      spots.length === this.spots.length &&
       spots.every((s, i) => s.w === this.spots[i].w && s.xy.every((v, k) => v === this.spots[i].xy[k]));
     this.spots = spots;
     if (!same) this.draw();
@@ -255,15 +313,26 @@ function drawClusters(group: L.LayerGroup, clusters: Cluster[], weights: Weights
   const top = Math.max(1, ...clusters.map((c) => strength(c, weights)));
   for (const c of clusters) {
     const sel = c.cid === picked;
-    const poly = L.polygon(c.hull.map(ll), { color: GROUP_COLOR, weight: sel ? 3 : 1.5, dashArray: "6 4",
-      fillOpacity: 0.06 + 0.3 * (strength(c, weights) / top), interactive: false }); // the map takes the click
+    const poly = L.polygon(c.hull.map(ll), {
+      color: GROUP_COLOR,
+      weight: sel ? 3 : 1.5,
+      dashArray: "6 4",
+      fillOpacity: 0.06 + 0.3 * (strength(c, weights) / top),
+      interactive: false,
+    }); // the map takes the click
     poly.addTo(group);
     if (c.vel && Math.hypot(...c.vel) >= STILL_MS) {
       const tip: Vec2 = [c.centre[0] + c.vel[0] * ARROW_S, c.centre[1] + c.vel[1] * ARROW_S];
       L.polyline([ll(c.centre), ll(tip)], { color: GROUP_COLOR, weight: 4, interactive: false }).addTo(group);
     }
-    L.marker(ll(c.centre), { interactive: false, icon: L.divIcon({ className: "group-label", iconSize: [0, 0],
-      html: `<span class="sym-label">${c.objects.length}</span>` }) }).addTo(group);
+    L.marker(ll(c.centre), {
+      interactive: false,
+      icon: L.divIcon({
+        className: "group-label",
+        iconSize: [0, 0],
+        html: `<span class="sym-label">${c.objects.length}</span>`,
+      }),
+    }).addTo(group);
   }
 }
 
@@ -273,7 +342,8 @@ function nearGroups(objects: WorldObject[]): WorldObject[][] {
   const out: WorldObject[][] = [];
   while (left.length) {
     const g = [left.pop()!];
-    for (let i = 0; i < g.length; i++) { // single linkage: each one taken in looks for its own neighbours
+    for (let i = 0; i < g.length; i++) {
+      // single linkage: each one taken in looks for its own neighbours
       for (let j = left.length - 1; j >= 0; j--) {
         if (Math.hypot(left[j].xy[0] - g[i].xy[0], left[j].xy[1] - g[i].xy[1]) <= UNSEEN_LINK_M) {
           g.push(...left.splice(j, 1));
@@ -290,16 +360,23 @@ function nearGroups(objects: WorldObject[]): WorldObject[][] {
  * 100% when they were last seen to 0% when the world forgets them; the badge fades with it. */
 function drawUnseen(group: L.LayerGroup, objects: WorldObject[], now: number): void {
   const unseen = objects.filter((o) => o.state === "stale");
-  const groups = [...nearGroups(unseen.filter((o) => o.hidden)).map((g) => ["hidden", g] as const),
-    ...nearGroups(unseen.filter((o) => !o.hidden)).map((g) => ["out of view", g] as const)];
+  const groups = [
+    ...nearGroups(unseen.filter((o) => o.hidden)).map((g) => ["hidden", g] as const),
+    ...nearGroups(unseen.filter((o) => !o.hidden)).map((g) => ["out of view", g] as const),
+  ];
   for (const [label, g] of groups) {
     if (g.length < UNSEEN_MIN) continue;
     const conf = g.reduce((sum, o) => sum + Math.max(0, 1 - (now - o.last) / FORGET_S), 0) / g.length;
     const xy: Vec2 = [g.reduce((s, o) => s + o.xy[0], 0) / g.length, g.reduce((s, o) => s + o.xy[1], 0) / g.length];
     const className = label === "hidden" ? "unseen-badge hidden" : "unseen-badge";
-    L.marker(ll(xy), { interactive: false, icon: L.divIcon({ className, iconSize: [0, 0],
-      html: `<span style="opacity: ${0.4 + 0.6 * conf}">~${g.length} ${label}, ${Math.round(conf * 100)}%</span>` }) })
-      .addTo(group);
+    L.marker(ll(xy), {
+      interactive: false,
+      icon: L.divIcon({
+        className,
+        iconSize: [0, 0],
+        html: `<span style="opacity: ${0.4 + 0.6 * conf}">~${g.length} ${label}, ${Math.round(conf * 100)}%</span>`,
+      }),
+    }).addTo(group);
   }
 }
 
@@ -309,8 +386,7 @@ function drawTruth(group: L.LayerGroup, w: WorldView): void {
     if (match) L.polyline([ll(t.xy), ll(match.xy)], { color: "#ffffff", weight: 1, dashArray: "3 3" }).addTo(group);
     const html = t.err_m === undefined ? "" : `<span class="sym-label">${t.err_m.toFixed(0)} m</span>`;
     const className = t.in_view === false ? "truth unseen" : "truth";
-    L.marker(ll(t.xy), { interactive: false, icon: L.divIcon({ className, iconSize: [14, 14], html }) })
-      .addTo(group);
+    L.marker(ll(t.xy), { interactive: false, icon: L.divIcon({ className, iconSize: [14, 14], html }) }).addTo(group);
   }
 }
 
@@ -318,8 +394,9 @@ function drawEvents(group: L.LayerGroup, w: WorldView, filter: Filter, now: numb
   for (const e of w.events.values()) {
     const age = now - e.t;
     if (age >= e.ttl_s || filter.hidden.has(e.kind)) continue;
-    L.marker(ll(e.xy), { interactive: false, opacity: 1 - (0.7 * age) / e.ttl_s, icon: eventIcon(e.kind, age) })
-      .addTo(group);
+    L.marker(ll(e.xy), { interactive: false, opacity: 1 - (0.7 * age) / e.ttl_s, icon: eventIcon(e.kind, age) }).addTo(
+      group,
+    );
   }
 }
 
@@ -336,8 +413,13 @@ function drawAlert(group: L.LayerGroup, w: WorldView, a: ShownAlert): void {
 type Markers = Map<string, { marker: L.Marker; key: string }>;
 
 // markers are moved, not redrawn, so a click is not lost
-function syncMarkers(map: L.Map, markers: Markers, objects: WorldObject[], selected: string | null,
-  onSelect: (oid: string) => void): void {
+function syncMarkers(
+  map: L.Map,
+  markers: Markers,
+  objects: WorldObject[],
+  selected: string | null,
+  onSelect: (oid: string) => void,
+): void {
   const seen = new Set<string>();
   for (const members of stacks(map, objects, selected)) {
     const top = members[0];
@@ -350,8 +432,13 @@ function syncMarkers(map: L.Map, markers: Markers, objects: WorldObject[], selec
       if (known.key !== key) known.marker.setIcon(objectIcon(top, members.length, sel));
       known.key = key;
     } else {
-      const marker = L.marker(ll(top.xy), { icon: objectIcon(top, members.length, sel),
-        title: `${nameOf(top.grp)} ${top.oid}`, keyboard: true }).on("click", () => onSelect(top.oid)).addTo(map);
+      const marker = L.marker(ll(top.xy), {
+        icon: objectIcon(top, members.length, sel),
+        title: `${nameOf(top.grp)} ${top.oid}`,
+        keyboard: true,
+      })
+        .on("click", () => onSelect(top.oid))
+        .addTo(map);
       markers.set(top.oid, { marker, key });
     }
   }
@@ -383,8 +470,14 @@ function WeightPicker({ weights, onWeights }: { weights: Weights; onWeights: (w:
       {GROUPS.map((grp) => (
         <label key={grp}>
           {nameOf(grp)}
-          <input type="range" min="0" max={MAX_WEIGHT} step="1" value={weightOf(weights, grp)}
-            onChange={(e) => onWeights({ ...weights, [grp]: Number(e.target.value) })} />
+          <input
+            type="range"
+            min="0"
+            max={MAX_WEIGHT}
+            step="1"
+            value={weightOf(weights, grp)}
+            onChange={(e) => onWeights({ ...weights, [grp]: Number(e.target.value) })}
+          />
           <span className="mono">{weightOf(weights, grp)}</span>
         </label>
       ))}
@@ -395,14 +488,25 @@ function WeightPicker({ weights, onWeights }: { weights: Weights; onWeights: (w:
 function motion(c: Cluster): string {
   const speed = c.vel ? Math.hypot(...c.vel) : 0;
   if (!c.vel || speed < STILL_MS) return "Standing still";
-  const heading = (Math.atan2(c.vel[0], c.vel[1]) * 180 / Math.PI + 360) % 360;
+  const heading = ((Math.atan2(c.vel[0], c.vel[1]) * 180) / Math.PI + 360) % 360;
   return `Moving ${(speed * 3.6).toFixed(0)} km/h, heading ${heading.toFixed(0)} deg`;
 }
 
-function GroupPanel({ group, world, weights, onClose }: { group: Cluster; world: WorldView; weights: Weights;
-  onClose: () => void }) {
+function GroupPanel({
+  group,
+  world,
+  weights,
+  onClose,
+}: {
+  group: Cluster;
+  world: WorldView;
+  weights: Weights;
+  onClose: () => void;
+}) {
   const stale = group.objects.filter((oid) => world.objects.get(oid)?.state === "stale").length;
-  const composition = Object.entries(group.composition).map(([grp, n]) => `${nameOf(grp)} ${n}`).join(", ");
+  const composition = Object.entries(group.composition)
+    .map(([grp, n]) => `${nameOf(grp)} ${n}`)
+    .join(", ");
   return (
     <div className="map-group panel" role="dialog" aria-label="Force group">
       <div className="panel-head">
@@ -426,8 +530,14 @@ export function MapView(props: Props) {
   const [map, setMap] = useState<L.Map | null>(null);
   const [vectors] = useState(() => L.layerGroup());
   const [heat] = useState(() => new HeatLayer());
-  const [layers, setLayers] = useState<Layers>({ drones: true, motion: true, uncertainty: true, truth: false,
-    groups: true, density: false });
+  const [layers, setLayers] = useState<Layers>({
+    drones: true,
+    motion: true,
+    uncertainty: true,
+    truth: false,
+    groups: true,
+    density: false,
+  });
   const [pickedGroup, setPickedGroup] = useState<string | null>(null);
   // the layers are redrawn all the time and lose clicks, so a group is found by where the press ends
   const shownGroups = useRef<Cluster[]>([]);
@@ -443,7 +553,8 @@ export function MapView(props: Props) {
   const [centredOn, setCentredOn] = useState<string | undefined>(); // the map the view was last centred on
   const [, setMoved] = useState(0);
 
-  useEffect(() => { // the open list closes on a click anywhere else (the map too)
+  useEffect(() => {
+    // the open list closes on a click anywhere else (the map too)
     if (!menu) return;
     const away = (e: PointerEvent) => {
       if (!toolsBox.current?.contains(e.target as Node)) setMenu(null);
@@ -455,8 +566,13 @@ export function MapView(props: Props) {
   const mapId = world.map ?? undefined; // none until a world has reported
 
   useEffect(() => {
-    const m = L.map(box.current!, { crs: L.CRS.Simple, minZoom: MIN_ZOOM, maxZoom: MAX_ZOOM, zoomControl: false,
-      attributionControl: false });
+    const m = L.map(box.current!, {
+      crs: L.CRS.Simple,
+      minZoom: MIN_ZOOM,
+      maxZoom: MAX_ZOOM,
+      zoomControl: false,
+      attributionControl: false,
+    });
     L.control.zoom({ position: "topright", zoomInTitle: "Zoom in", zoomOutTitle: "Zoom out" }).addTo(m);
     L.control.scale({ position: "bottomright", imperial: false }).addTo(m);
     vectors.addTo(m);
@@ -519,8 +635,13 @@ export function MapView(props: Props) {
     if (map && pts.length) map.fitBounds(L.latLngBounds(pts), { padding: [FIT_PAD_PX, FIT_PAD_PX] });
     return pts.length > 0;
   };
-  const fitDrones = () => fit([...sit.drones.values()].filter((d) => onMap(d, mapId))
-    .flatMap((d) => (d.geo ? [d.geo.camera, ...d.geo.footprint] : [])).flatMap((p) => (p ? [ll(p)] : [])));
+  const fitDrones = () =>
+    fit(
+      [...sit.drones.values()]
+        .filter((d) => onMap(d, mapId))
+        .flatMap((d) => (d.geo ? [d.geo.camera, ...d.geo.footprint] : []))
+        .flatMap((p) => (p ? [ll(p)] : [])),
+    );
 
   const centred = !!mapId && centredOn === mapId;
   useEffect(() => {
@@ -561,8 +682,10 @@ export function MapView(props: Props) {
   });
 
   const group = clusters.find((c) => c.cid === pickedGroup);
-  const away = map && centred && !overview && focusGeo && layers.drones &&
-    !map.getBounds().contains(ll(focusGeo.camera)) ? map.getCenter() : null;
+  const away =
+    map && centred && !overview && focusGeo && layers.drones && !map.getBounds().contains(ll(focusGeo.camera))
+      ? map.getCenter()
+      : null;
 
   return (
     <div className="map">
@@ -579,13 +702,18 @@ export function MapView(props: Props) {
       )}
       <div className="map-tools" ref={toolsBox}>
         <div>
-          <button aria-expanded={menu === "layers"} onClick={() => toggle("layers")}>Layers</button>
+          <button aria-expanded={menu === "layers"} onClick={() => toggle("layers")}>
+            Layers
+          </button>
           {menu === "layers" && (
             <div className="map-layer-list">
               {LAYER_NAMES.map(([k, name]) => (
                 <label key={k}>
-                  <input type="checkbox" checked={layers[k]}
-                    onChange={() => setLayers({ ...layers, [k]: !layers[k] })} />
+                  <input
+                    type="checkbox"
+                    checked={layers[k]}
+                    onChange={() => setLayers({ ...layers, [k]: !layers[k] })}
+                  />
                   {name}
                 </label>
               ))}
@@ -595,12 +723,18 @@ export function MapView(props: Props) {
         </div>
         {world.wid && world.map && (
           <div>
-            <button aria-expanded={menu === "export"} onClick={() => toggle("export")}>Export</button>
+            <button aria-expanded={menu === "export"} onClick={() => toggle("export")}>
+              Export
+            </button>
             {menu === "export" && (
               <div className="map-layer-list">
                 {/* the server names the file: situation_<map>_<time>.<format> */}
-                <a href={`/api/worlds/${world.wid}/export?format=geojson`} download>GeoJSON</a>
-                <a href={`/api/worlds/${world.wid}/export?format=kml`} download>KML</a>
+                <a href={`/api/worlds/${world.wid}/export?format=geojson`} download>
+                  GeoJSON
+                </a>
+                <a href={`/api/worlds/${world.wid}/export?format=kml`} download>
+                  KML
+                </a>
               </div>
             )}
           </div>

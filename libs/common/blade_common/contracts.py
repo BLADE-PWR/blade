@@ -2,6 +2,7 @@
 (frames.<sid>, detections.<sid>, geo.<sid>, world.<wid>.objects, alerts.<wid>, worlds.<wid>, clusters.<wid>, ...).
 sid (a drone's stream) and wid (a world) are ids the backend picks; people pick the names (tel.drone, tel.mission).
 `python -m blade_common.contracts` writes contracts/*.schema.json."""
+
 from __future__ import annotations
 
 import json
@@ -18,6 +19,7 @@ Box = tuple[float, float, float, float]  # x1, y1, x2, y2 in tel.image pixels
 
 class _Open(BaseModel):
     """Records that come from the game: keep fields we do not model."""
+
     model_config = ConfigDict(extra="allow")
 
 
@@ -28,8 +30,9 @@ class Envelope(BaseModel):
     ts: dict[str, float | list[float]] = Field(
         default_factory=dict,
         description="capture: epoch s; every stage appends [t_in, t_out] under its own name, on its own clock; "
-                    "media (replays only): the frame's tel.t_capture in the recording, or its arrival if it has none, "
-                    "epoch s; the world model runs a replayed stream on this clock")
+        "media (replays only): the frame's tel.t_capture in the recording, or its arrival if it has none, "
+        "epoch s; the world model runs a replayed stream on this clock",
+    )
     data: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -49,13 +52,18 @@ class ImageSize(_Open):
 
 class Tel(_Open):
     """Arma's tel record, as the mission emits it, plus what the uplink adds (drone, mission, t_capture)."""
+
     frame: int = Field(description="full diag_frameNo")
     t_game: float | None = None
     t_tick: float | None = None
-    drone: str | None = Field(None, description="the drone's name (uplink --drone; ingest may add -2, -3 when "
-                                                "another uplink already flies under it)")
-    mission: str | None = Field(None, description="the mission's name (uplink --mission): drones of one mission on "
-                                                  "one map share a world")
+    drone: str | None = Field(
+        None,
+        description="the drone's name (uplink --drone; ingest may add -2, -3 when "
+        "another uplink already flies under it)",
+    )
+    mission: str | None = Field(
+        None, description="the mission's name (uplink --mission): drones of one mission on one map share a world"
+    )
     t_capture: float | None = Field(None, description="epoch s when the uplink grabbed the frame")
     camera: Camera
     range_m: float | None = None
@@ -132,8 +140,9 @@ class GeoData(BaseModel):
     gsd_m: float | None = Field(None, description="ground metres per pixel at the image centre")
     pts: list[GeoPoint]
     map: str = Field(description="map the drone is on; pts are in its metres")
-    model: str | None = Field(None, description='the detector model that ran on the frame; "none": an auto stream '
-                                                "at a scale no model covers")
+    model: str | None = Field(
+        None, description='the detector model that ran on the frame; "none": an auto stream at a scale no model covers'
+    )
 
 
 class Prediction(BaseModel):
@@ -155,8 +164,10 @@ class WorldObject(BaseModel):
     n_obs: int
     seen_by: list[str]
     tracks: list[tuple[str, int]] = Field(default_factory=list, description="(sid, tid) pairs behind this object")
-    first: float = Field(description="world clock, s: the wall clock live; in a replay the time the stream joined "
-                                     "plus the recording time played since")
+    first: float = Field(
+        description="world clock, s: the wall clock live; in a replay the time the stream joined "
+        "plus the recording time played since"
+    )
     last: float = Field(description="world clock, s")
     state: str = Field(description="active | stale (not seen for a few seconds; remembered until expired)")
     hidden: bool = Field(False, description="stale, and a working camera watched its spot without finding it")
@@ -165,9 +176,11 @@ class WorldObject(BaseModel):
 class WorldObjectsData(BaseModel):
     objects: list[WorldObject] = Field(default_factory=list, description="upserts")
     expired: list[str] = Field(default_factory=list, description="oids removed from the world")
-    forgotten: list[str] = Field(default_factory=list,
-                                 description="oids removed without losing contact: merged into another object, or "
-                                             "dropped because their replay went back in time")
+    forgotten: list[str] = Field(
+        default_factory=list,
+        description="oids removed without losing contact: merged into another object, or "
+        "dropped because their replay went back in time",
+    )
     counts: dict[str, float] | None = Field(None, description="active objects per group, median over ~0.5 s")
     t: float | None = Field(None, description="world clock when published, s: stands still while a replay is paused")
     map: str = Field(description="map of this world: set by its first drone; it moves when its drones are quiet")
@@ -189,6 +202,7 @@ class WorldEventsData(BaseModel):
 
 class Alert(BaseModel):
     """An attention cue for the operator. It never recommends an action or a target."""
+
     aid: str
     rule: str
     severity: str = Field(description="info | notice | warning")
@@ -207,6 +221,7 @@ class AlertsData(BaseModel):
 
 class Cluster(BaseModel):
     """Objects close to each other, whatever their class. Not an alert: it says what is where, nothing more."""
+
     cid: str = Field(description="stays the same while the members change a little")
     objects: list[str] = Field(description="oids")
     composition: dict[str, int] = Field(description="objects per group")
@@ -258,14 +273,17 @@ class EvalData(BaseModel):
     groups: dict[str, GroupEval]
     prediction: dict[str, PredictionEval] = Field(default_factory=dict, description="per group, over window_s")
     hidden_count: HiddenCountEval | None = Field(None, description='"~N hidden" badges against the true units there')
-    truth: list[TruthMatch] = Field(description="true positions of every known object: the ones in view with their "
-                                    "world match, the others with in_view false")
+    truth: list[TruthMatch] = Field(
+        description="true positions of every known object: the ones in view with their "
+        "world match, the others with in_view false"
+    )
     false_objects: list[str] = Field(default_factory=list, description="active world objects with no truth nearby")
 
 
 class WorldInfo(BaseModel):
     """A world and the names behind its ids, published by ingest as worlds.<wid> when it starts, when a drone joins
     and when it ends; GET /worlds?mission= on ingest lists a mission's live ones."""
+
     wid: str
     mission: str = Field(description="the mission's name; a replay's is the recorded one")
     map: str
@@ -273,8 +291,10 @@ class WorldInfo(BaseModel):
     started: float = Field(description="epoch s")
     ended: float | None = Field(None, description="epoch s; set once, in the world's last message: services drop it")
     drones: dict[str, str] = Field(default_factory=dict, description="sid -> the drone's name")
-    previous: dict[str, str] = Field(default_factory=dict, description="sid -> the sid the same drone (mission and "
-                                                                       "name) had before, whose settings it takes")
+    previous: dict[str, str] = Field(
+        default_factory=dict,
+        description="sid -> the sid the same drone (mission and name) had before, whose settings it takes",
+    )
 
 
 class StreamDiag(BaseModel):
