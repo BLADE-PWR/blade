@@ -66,6 +66,9 @@ GATEWAY_URL=http://<server-ip>:8000 npm run dev
 |---|---|
 | `npm run dev` | Dev server with the gateway proxy |
 | `npm run typecheck` | TypeScript check only |
+| `npm run lint` | Biome lint |
+| `npm run format` | Format every file with Biome |
+| `npm run check` | Biome lint and format check (what `tools/check.py` runs) |
 | `npm run build` | Typecheck, then a production build in `dist/` |
 | `npm run preview` | Serve `dist/` locally |
 
